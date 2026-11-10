@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+data/
+samples/
+models/
+logs/
+*.log
+make_sample.log
+.pytest_cache/
