@@ -1,6 +1,7 @@
 """Audio extraction and OpenRouter speech transcription for one video."""
 import base64
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -85,30 +86,108 @@ def build_utterances(words, min_pause=1.0):
     return result
 
 
-def transcribe(video_path):
+def split_audio(audio_path, chunk_seconds, out_dir):
+    if chunk_seconds <= 0:
+        raise ValueError('chunk_seconds must be positive')
+    try:
+        probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
+                                '-of', 'default=noprint_wrappers=1:nokey=1', str(audio_path)],
+                               capture_output=True, text=True, check=True)
+        duration = float(probe.stdout.strip())
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError('invalid duration')
+        parts = []
+        for index in range(math.ceil(duration / chunk_seconds)):
+            offset = index * chunk_seconds
+            path = Path(out_dir) / f'chunk-{index:04d}.ogg'
+            subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', str(offset),
+                            '-i', str(audio_path), '-t', str(min(chunk_seconds, duration - offset)),
+                            '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus',
+                            '-b:a', '24k', '-f', 'ogg', str(path)], capture_output=True, check=True)
+            parts.append((path, float(offset)))
+        return parts
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise STTError('bad_file', 'Не удалось разделить аудиозапись.') from exc
+
+
+def merge_chunk_words(chunks):
+    """Assign global speaker ids, preserving a boundary speaker when pauses allow it."""
+    merged, mappings = [], []
+    next_id = 0
+    for words, offset in chunks:
+        local = []
+        for word in words:
+            speaker = word.get('speaker')
+            if speaker is not None and speaker not in local:
+                local.append(speaker)
+        mapping = {}
+        first = next((w for w in words if w.get('speaker') is not None), None)
+        if first and merged and merged[-1].get('speaker') is not None:
+            gap = first['start'] + offset - merged[-1]['end']
+            if 0 <= gap <= 1.5:
+                mapping[first['speaker']] = merged[-1]['speaker']
+        for speaker in local:
+            if speaker not in mapping:
+                mapping[speaker] = next_id
+                next_id += 1
+        adjusted = [{**w, 'start': w['start'] + offset, 'end': w['end'] + offset,
+                     'speaker': mapping.get(w.get('speaker'))} for w in words]
+        merged.extend(adjusted)
+        mappings.append(mapping)
+    return merged, mappings
+
+
+def transcribe(video_path, *, workdir=None):
     video = probe_video(video_path)
+    if video['duration'] > float(os.environ.get('MAX_DURATION_SEC', '7200')):
+        raise STTError('too_long', 'Запись длиннее 2 часов. Обработка такой длительности не поддерживается.')
     model = os.environ.get('STT_MODEL', 'elevenlabs/scribe-v2')
     fallback = os.environ.get('STT_FALLBACK_MODEL', 'google/gemini-3.5-transcribe')
     diarized = True
-    with tempfile.TemporaryDirectory(prefix='meeting-stt-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='meeting-stt-', dir=workdir) as tmp:
         audio = extract_audio(video_path, Path(tmp) / 'audio.ogg')
-        try:
-            data = request_transcription(audio, model, True)
-        except STTError as exc:
-            if exc.status != 400 and not (exc.status and 500 <= exc.status < 600):
-                raise
-            model = fallback
-            diarized = False
-            data = request_transcription(audio, model, False)
-    words = data.get('words') or []
-    if not diarized:
-        words = [{**word, 'speaker': None} for word in words]
+        seconds = int(os.environ.get('CHUNK_SECONDS', '1200'))
+        if seconds <= 0:
+            raise ValueError('CHUNK_SECONDS must be positive')
+        parts = [(audio, 0.0)] if video['duration'] <= seconds else split_audio(audio, seconds, tmp)
+        if any(p.stat().st_size > 25_000_000 for p, _ in parts):
+            parts = split_audio(audio, max(1, seconds // 2), tmp)
+            if any(p.stat().st_size > 25_000_000 for p, _ in parts):
+                raise STTError('audio_too_large', 'Аудиозапись слишком велика для распознавания.')
+        raw_chunks, metadata, texts = [], [], []
+        for index, (part, offset) in enumerate(parts):
+            used = model
+            chunk_diarized = True
+            try:
+                data = request_transcription(part, model, True)
+            except STTError as exc:
+                if exc.status != 400 and not (exc.status and 500 <= exc.status < 600):
+                    raise
+                used = fallback
+                chunk_diarized = False
+                data = request_transcription(part, fallback, False)
+            words = data.get('words') or []
+            if not chunk_diarized:
+                words = [{**w, 'speaker': None} for w in words]
+                diarized = False
+            texts.append(data.get('text', ''))
+            raw_chunks.append((words, offset))
+            usage = data.get('usage') or {}
+            metadata.append({'index': index, 'offset': offset, 'model': used,
+                             'cost': usage.get('cost', 0), 'seconds': usage.get('seconds', 0)})
+        words, mappings = merge_chunk_words(raw_chunks)
+        for item, mapping in zip(metadata, mappings):
+            item['speakers_local'] = list(mapping.keys())
+            item['speakers_global'] = list(mapping.values())
     utterances = build_utterances(words)
     if not utterances:
         raise STTError('no_speech', 'Речь в записи не распознана: возможно, звук слишком тихий или отсутствует. Попробуйте другую запись.')
     speakers = sorted({u['speaker'] for u in utterances if u['speaker'] is not None}, key=str)
     if not speakers:
         diarized = False
-    return {'text': data.get('text') or ' '.join(u['text'] for u in utterances),
+    return {'text': ' '.join(texts) or ' '.join(u['text'] for u in utterances),
             'utterances': utterances, 'speakers': speakers, 'diarized': diarized,
-            'model_used': model, 'usage': data.get('usage', {}), 'audio_duration': video['duration']}
+            'model_used': model if all(c['model'] == model for c in metadata) else fallback,
+            'usage': {'cost': sum(c['cost'] or 0 for c in metadata),
+                      'seconds': sum(c['seconds'] or 0 for c in metadata), 'chunks': len(metadata)},
+            'chunks': metadata, 'audio_duration': video['duration']}
