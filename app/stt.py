@@ -87,8 +87,8 @@ def build_utterances(words, min_pause=1.0):
 
 def transcribe(video_path):
     video = probe_video(video_path)
-    model = os.environ.get('STT_MODEL', 'google/gemini-3.5-transcribe')
-    fallback = os.environ.get('STT_FALLBACK_MODEL', 'elevenlabs/scribe-v2')
+    model = os.environ.get('STT_MODEL', 'elevenlabs/scribe-v2')
+    fallback = os.environ.get('STT_FALLBACK_MODEL', 'google/gemini-3.5-transcribe')
     diarized = True
     with tempfile.TemporaryDirectory(prefix='meeting-stt-') as tmp:
         audio = extract_audio(video_path, Path(tmp) / 'audio.ogg')
