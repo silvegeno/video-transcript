@@ -1,0 +1,17 @@
+Проект: D:\BD_prog\education\uii_codex\7-multimodal-transcribe-video (git, ветка master).
+
+Прочитай перед работой: AGENTS.md, docs/этап-1.md, docs/samples.md и Техническое задание.md (разделы 3.2, 4.3, 4.7, 6).
+
+Сделай этап 1 строго по docs/этап-1.md: requirements, app/stt.py, tools/spike_stt.py, tests/test_utterances.py, прогоны на samples/* и артефакты в reports/stage1/. Python — .venv/Scripts/python.exe, ставить зависимости в этот же .venv.
+
+Сеть на машине только через прокси, без него запросы падают:
+  export HTTP_PROXY=http://127.0.0.1:10809 HTTPS_PROXY=http://127.0.0.1:10809
+
+Не трогай: .env, Техническое задание.md, AGENTS.md, docs/samples.md, samples/, models/, .gitignore. Нашёл ошибку в них — напиши в отчёте, не правь.
+
+Не делай: интерфейс, FastAPI-маршруты, хранение, Docker, нарезку длинных записей, конспект. Это следующие этапы.
+
+Проверяй себя фактическим выводом команд: pytest, три прогона spike, два сценария ошибок — всё это должно быть в отчёте выведено, а не пересказано. Бюджет запросов к OpenRouter на этап — $0.10.
+
+Один коммит: stage1: STT pipeline and spike harness. Без пуша.
+В конце отчёт по разделу «Финальный отчёт» из брифа.
