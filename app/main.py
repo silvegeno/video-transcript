@@ -20,6 +20,7 @@ PRESENTATION_DIR = Path(__file__).resolve().parents[1] / 'presentation'
 DATA_DIR = Path(os.environ.get('DATA_DIR', './data'))
 _busy = False
 _lock = asyncio.Lock()
+_tasks = set()
 
 ERROR_MESSAGES = {
     'bad_file': 'Файл повреждён или это не видео MP4/WebM. Выберите другой файл.',
@@ -136,6 +137,7 @@ def patch_speakers(meeting_id: str, body: dict):
 
 async def _process_meeting(meeting_id, path):
     global _busy
+    meeting = None
     try:
         result = await asyncio.to_thread(process_video, path)
         meeting = storage.load(meeting_id)
@@ -151,7 +153,8 @@ async def _process_meeting(meeting_id, path):
         meeting.update(status='error', error={'code': code, 'message': user_message(code), 'detail': detail})
     finally:
         Path(path).unlink(missing_ok=True)
-        storage.save(meeting)
+        if meeting is not None:
+            storage.save(meeting)
         async with _lock:
             _busy = False
 
@@ -194,7 +197,9 @@ async def upload(request: Request, file: UploadFile = File(...)):
         meeting['file_sha256'] = digest.hexdigest()
         meeting['file_size'] = size
         storage.save(meeting)
-        asyncio.create_task(_process_meeting(meeting['id'], path))
+        task = asyncio.create_task(_process_meeting(meeting['id'], path))
+        _tasks.add(task)
+        task.add_done_callback(_tasks.discard)
         path = None  # now owned by the background task
         return storage.public_meeting(meeting)
     except HTTPException:
