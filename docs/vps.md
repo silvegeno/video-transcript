@@ -4,7 +4,40 @@
 
 ## 1. Получить код и настроить окружение
 
-В текущем локальном checkout Git remote не настроен. Поэтому для первой доставки используйте archive с последнего коммита. Выполните в Windows PowerShell на машине с проектом:
+Репозиторий: `git@github.com:silvegeno/video-transcript.git` (private). Сервер подключается
+к нему деплой-ключом только на чтение.
+
+Вариант А — git-доставка (основной, после первой настройки обновление = `git pull`):
+
+```bash
+ssh-keygen -t ed25519 -C "video-transcript-vps" -f ~/.ssh/video_transcript_deploy -N ""
+cat ~/.ssh/video_transcript_deploy.pub
+```
+
+Публичный ключ добавьте в GitHub: репозиторий → Settings → Deploy keys → Add deploy key
+(права read-only достаточно, галочка «Allow write access» не нужна).
+
+```bash
+cat >> ~/.ssh/config <<'EOF'
+
+Host github-video-transcript
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/video_transcript_deploy
+  IdentitiesOnly yes
+EOF
+
+sudo mkdir -p /opt/my_projects/video-transcript
+sudo chown "$USER":"$USER" /opt/my_projects/video-transcript
+git clone git@github-video-transcript:silvegeno/video-transcript.git /opt/my_projects/video-transcript
+cd /opt/my_projects/video-transcript
+```
+
+Ожидается: клон без запроса пароля, в каталоге `docker-compose.yml`, `docker-compose.vps.yml`,
+`Dockerfile`, `app/`. Обновление дальше — `git pull --ff-only`.
+
+Вариант Б — архивом, если деплой-ключ заводить не хочется. На машине с проектом
+(Windows PowerShell):
 
 ```powershell
 $project = 'D:\BD_prog\education\uii_codex\7-multimodal-transcribe-video'
@@ -13,7 +46,7 @@ git -C $project archive --format=tar --output=$archive HEAD
 scp $archive ubuntu@109.66.243.108:/tmp/video-transcript.tar
 ```
 
-Ожидается, что `scp` завершится без ошибки и архив окажется на VPS. Затем на сервере:
+Затем на сервере:
 
 ```bash
 sudo mkdir -p /opt/my_projects/video-transcript
@@ -22,7 +55,8 @@ tar -xf /tmp/video-transcript.tar -C /opt/my_projects/video-transcript
 cd /opt/my_projects/video-transcript
 ```
 
-Ожидается наличие `docker-compose.yml`, `docker-compose.vps.yml`, `Dockerfile` и `app/`. Для следующего обновления повторите PowerShell-команды после коммита и распакуйте архив поверх каталога проекта; `.env`, backups и именованный Docker-том находятся вне архива и сохраняются. Когда владелец подключит Git remote, можно заменить передачу архива на `git clone`/`git pull --ff-only`.
+Обновление в этом варианте — повторить PowerShell-команды и распаковать архив поверх каталога;
+`.env`, `backups/` и именованный том находятся вне архива и сохраняются.
 
 Создайте конфигурацию, задав секрет только в интерактивном редакторе:
 
@@ -151,9 +185,9 @@ curl -fsS http://127.0.0.1:8130/health
 
 ## Эксплуатация
 
-- Обновление: если владелец подключил Git remote — `git pull --ff-only`, затем
-  `docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build`. Пока remote
-  не подключён — повторите передачу архива из §1 (распаковать поверх каталога) и пересоберите.
+- Обновление: `git pull --ff-only`, затем
+  `docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build`. Если доставка
+  идёт архивом (вариант Б в §1) — повторите передачу архива и пересоберите.
 - Бэкап перед обновлением: `bash deploy/backup.sh`.
 - Данные: именованный том `video_transcript_data`; JSON лежат в `/data/meetings`.
 - Приложение не содержит собственной авторизации. Не публикуйте `8130` на внешнем интерфейсе и проверяйте домен только через общий `demo-gate`.
