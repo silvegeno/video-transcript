@@ -1,0 +1,37 @@
+name: meeting-notes-local
+
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      # Прокси нужен только если хост ходит в OpenRouter через него.
+      # В Docker Desktop адрес хоста — host.docker.internal.
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8767}:8000"
+    volumes:
+      # JSON встреч лежат в ./data на хосте: их видно в проводнике,
+      # они переживают пересборку. Для VPS можно заменить на named volume.
+      - ./data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  meeting_data:

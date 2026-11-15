@@ -1,0 +1,18 @@
+.git
+.gitignore
+.env
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+data
+samples
+models
+reports
+logs
+*.log
+tests
+docs
+*.docx
+Техническое задание.md
+presentation/*.md

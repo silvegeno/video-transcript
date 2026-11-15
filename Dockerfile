@@ -1,0 +1,28 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    DATA_DIR=/data
+
+# ffmpeg/ffprobe извлекают и режут аудио — без них сервис не работает.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app ./app
+COPY presentation ./presentation
+COPY tools ./tools
+
+RUN mkdir -p /data
+
+EXPOSE 8000
+
+# Один процесс: блокировка «одна встреча за раз» живёт в памяти процесса,
+# несколько воркеров её не увидят.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--proxy-headers"]
