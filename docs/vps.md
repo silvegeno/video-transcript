@@ -4,29 +4,15 @@
 
 ## 1. Получить код и настроить окружение
 
-Репозиторий: `git@github.com:silvegeno/video-transcript.git` (private). Сервер подключается
-к нему деплой-ключом только на чтение.
+Репозиторий: `git@github.com:silvegeno/video-transcript.git` (private). Деплой-ключ на сервере
+уже создан: `~/.ssh/id_github_video_transcript` (read-only, добавлен в Settings → Deploy keys
+репозитория), в `~/.ssh/config` есть алиас `github-video-transcript`. Отдельный ключ нужен
+потому, что у каждого репозитория свой deploy key: существующий `id_github_kiirag` открывает
+только `kii-rag`, и SSH после успешной аутентификации им второй ключ уже не пробует.
 
 Вариант А — git-доставка (основной, после первой настройки обновление = `git pull`):
 
 ```bash
-ssh-keygen -t ed25519 -C "video-transcript-vps" -f ~/.ssh/video_transcript_deploy -N ""
-cat ~/.ssh/video_transcript_deploy.pub
-```
-
-Публичный ключ добавьте в GitHub: репозиторий → Settings → Deploy keys → Add deploy key
-(права read-only достаточно, галочка «Allow write access» не нужна).
-
-```bash
-cat >> ~/.ssh/config <<'EOF'
-
-Host github-video-transcript
-  HostName github.com
-  User git
-  IdentityFile ~/.ssh/video_transcript_deploy
-  IdentitiesOnly yes
-EOF
-
 sudo mkdir -p /opt/my_projects/video-transcript
 sudo chown "$USER":"$USER" /opt/my_projects/video-transcript
 git clone git@github-video-transcript:silvegeno/video-transcript.git /opt/my_projects/video-transcript
@@ -34,7 +20,9 @@ cd /opt/my_projects/video-transcript
 ```
 
 Ожидается: клон без запроса пароля, в каталоге `docker-compose.yml`, `docker-compose.vps.yml`,
-`Dockerfile`, `app/`. Обновление дальше — `git pull --ff-only`.
+`Dockerfile`, `app/`. Проверка доступа до клона:
+`git ls-remote git@github-video-transcript:silvegeno/video-transcript.git` — две строки с хешами.
+Обновление дальше — `git pull --ff-only` в каталоге проекта.
 
 Вариант Б — архивом, если деплой-ключ заводить не хочется. На машине с проектом
 (Windows PowerShell):
