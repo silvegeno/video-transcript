@@ -1,0 +1,15 @@
+name: meeting-notes-local
+
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:${HOST_PORT:-8130}:8000"
+    volumes: !override
+      - video_transcript_data:/data
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+
+volumes:
+  video_transcript_data:
+    name: video_transcript_data
