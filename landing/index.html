@@ -32,7 +32,7 @@
       <a href="#how">Как работает</a>
       <a href="#install">Установка</a>
     </nav>
-    <a class="btn btn-primary btn-sm" href="https://t.me/asen_nik">Написать в Telegram <span aria-hidden="true">↗</span></a>
+    <a class="btn btn-primary btn-sm" href="#access">Запросить доступ <span aria-hidden="true">↗</span></a>
   </div>
 </header>
 
@@ -44,7 +44,7 @@
         <h1>Расшифровка с говорящими и конспект, по которому <em>можно работать</em></h1>
         <p class="lead">Сервис разбирает запись совещания, лекции или интервью: реплики по говорящим, краткое содержание, решения, задачи с ответственными и сроками, открытые вопросы. Каждый пункт конспекта подкреплён цитатой из расшифровки.</p>
         <div class="actions">
-          <a class="btn btn-primary" href="https://t.me/asen_nik">Обсудить установку <span aria-hidden="true">↗</span></a>
+          <a class="btn btn-primary" href="#access">Запросить доступ <span aria-hidden="true">↗</span></a>
           <a class="text-link" href="#inside">Что получается на выходе <span aria-hidden="true">↓</span></a>
         </div>
         <p class="hero-note">MP4 и WebM · записи от пары минут до часа и дольше · от 2 ₽ за встречу</p>
@@ -186,10 +186,27 @@
           <li>Ключ OpenRouter с положительным балансом.</li>
           <li>Две-три реальные записи для проверки на вашей лексике.</li>
         </ol>
-        <p class="install-price install-demo">Хотите сначала посмотреть: <strong>демо по запросу</strong> — ссылка с квотой на 3 встречи и 24 часа. Ограничение демо — файл до 100 МБ; на своей машине лимита нет.</p>
+        <p class="install-price install-demo">Хотите сначала посмотреть: <strong>демо по запросу</strong> — одна встреча в сутки. Ограничение демо — файл до 100 МБ; на своей машине лимита нет.</p>
         <p class="install-price">Встреча в среднем <strong>2–3 цента</strong> по тарифу провайдера — это <strong>от 2 ₽</strong>. Стоимость установки обсуждаем отдельно.</p>
         <a class="btn btn-primary" href="https://t.me/asen_nik">Написать в Telegram <span aria-hidden="true">↗</span></a>
       </div>
+    </div>
+  </section>
+
+  <section class="section" id="access">
+    <div class="wrap two-col">
+      <div>
+        <p class="eyebrow">Демо по токену</p>
+        <h2>Одна встреча<br>в сутки</h2>
+        <p class="body">Заявка нужна, чтобы открыть рабочую страницу демо. По ней приходит персональная ссылка: одна встреча на 24 часа, файл до 100 МБ. Локальная установка размера не ограничивает.</p>
+        <p class="aside-note">Обработка идёт на вашем ключе провайдера — в демо это наш ключ, поэтому квота небольшая.</p>
+      </div>
+      <form class="access-card access-form" data-access-form novalidate>
+        <p class="install-label">Заявка на доступ</p>
+        <button class="btn btn-primary" type="submit" data-submit>Запросить доступ</button>
+        <p class="form-note">Ответ придёт в Telegram: ссылка с токеном и квотой. Вопросы — <a class="text-link" href="https://t.me/asen_nik">@asen_nik</a>.</p>
+        <p class="form-status" data-status role="status" aria-live="polite"></p>
+      </form>
     </div>
   </section>
 
@@ -198,7 +215,7 @@
       <h2>Нужен такой сервис у себя?</h2>
       <p>Напишите — расскажу, что понадобится, и дам ссылку на демо, чтобы проверить на своей записи.</p>
     </div>
-    <a class="btn btn-primary" href="https://t.me/asen_nik">Обсудить установку <span aria-hidden="true">↗</span></a>
+    <a class="btn btn-primary" href="#access">Запросить доступ <span aria-hidden="true">↗</span></a>
   </section>
 </main>
 
@@ -209,5 +226,33 @@
     <a class="text-link" href="https://t.me/asen_nik">Telegram <span aria-hidden="true">↗</span></a>
   </div>
 </footer>
+<script>
+(function () {
+  var form = document.querySelector('[data-access-form]');
+  if (!form) return;
+  var submit = form.querySelector('[data-submit]');
+  var status = form.querySelector('[data-status]');
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    submit.disabled = true;
+    status.textContent = 'Отправляем заявку…';
+    fetch('https://praktik-ai.ru/api/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project: 'video-transcript', note: 'демо AI-конспекта встреч' })
+    }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+      .then(function (res) {
+        if (!res.ok || !res.data.url) throw new Error('fail');
+        status.innerHTML = 'Заявка принята. Откройте бота и нажмите «Старт»: ' +
+          '<a class="text-link" href="' + res.data.url + '">открыть Telegram</a>';
+      })
+      .catch(function () {
+        status.innerHTML = 'Не удалось отправить заявку. Напишите в Telegram: ' +
+          '<a class="text-link" href="https://t.me/asen_nik">@asen_nik</a>';
+      })
+      .finally(function () { submit.disabled = false; });
+  });
+})();
+</script>
 </body>
 </html>
