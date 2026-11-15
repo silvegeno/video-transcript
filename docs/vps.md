@@ -1,16 +1,9 @@
 # Демо на VPS
 
-Инструкция выполняется владельцем на сервере `109.66.243.108`. Приложение не реализует вход и доверяет внешнему `demo-gate`; порт приложения слушает только loopback. Серверные команды ниже здесь не запускались.
+Инструкция выполняется владельцем на сервере `109.66.243.108`. Приложение не реализует вход и
+доверяет внешнему `demo-gate`; порт слушает только loopback.
 
-## 1. Получить код и настроить окружение
-
-Репозиторий: `git@github.com:silvegeno/video-transcript.git` (private). Деплой-ключ на сервере
-уже создан: `~/.ssh/id_github_video_transcript` (read-only, добавлен в Settings → Deploy keys
-репозитория), в `~/.ssh/config` есть алиас `github-video-transcript`. Отдельный ключ нужен
-потому, что у каждого репозитория свой deploy key: существующий `id_github_kiirag` открывает
-только `kii-rag`, и SSH после успешной аутентификации им второй ключ уже не пробует.
-
-Вариант А — git-доставка (основной, после первой настройки обновление = `git pull`):
+## 1. Код
 
 ```bash
 sudo mkdir -p /opt/my_projects/video-transcript
@@ -19,71 +12,63 @@ git clone git@github-video-transcript:silvegeno/video-transcript.git /opt/my_pro
 cd /opt/my_projects/video-transcript
 ```
 
-Ожидается: клон без запроса пароля, в каталоге `docker-compose.yml`, `docker-compose.vps.yml`,
-`Dockerfile`, `app/`. Проверка доступа до клона:
-`git ls-remote git@github-video-transcript:silvegeno/video-transcript.git` — две строки с хешами.
-Обновление дальше — `git pull --ff-only` в каталоге проекта.
+Ожидается: клон без пароля, в каталоге `docker-compose.vps.yml`, `Dockerfile`, `app/`.
+Деплой-ключ `~/.ssh/id_github_video_transcript` (read-only, отдельный для этого репозитория) и
+алиас `github-video-transcript` уже заведены; ключ `id_github_kiirag` открывает только `kii-rag`
+и здесь не работает. Обновление дальше — `git pull --ff-only`.
 
-Вариант Б — архивом, если деплой-ключ заводить не хочется. На машине с проектом
-(Windows PowerShell):
+## 2. `.env`: секрет берётся из центрального хранилища
 
-```powershell
-$project = 'D:\BD_prog\education\uii_codex\7-multimodal-transcribe-video'
-$archive = Join-Path $env:TEMP 'video-transcript.tar'
-git -C $project archive --format=tar --output=$archive HEAD
-scp $archive ubuntu@109.66.243.108:/tmp/video-transcript.tar
-```
-
-Затем на сервере:
+Ключи на этом сервере руками не вписываются: единственный источник правды —
+`/opt/secrets/portfolio.env`, а `.env` проектов получают секретные строки рендером.
 
 ```bash
-sudo mkdir -p /opt/my_projects/video-transcript
-sudo chown "$USER":"$USER" /opt/my_projects/video-transcript
-tar -xf /tmp/video-transcript.tar -C /opt/my_projects/video-transcript
 cd /opt/my_projects/video-transcript
-```
-
-Обновление в этом варианте — повторить PowerShell-команды и распаковать архив поверх каталога;
-`.env`, `backups/` и именованный том находятся вне архива и сохраняются.
-
-Создайте конфигурацию, задав секрет только в интерактивном редакторе:
-
-```bash
 cp .env.example .env
-nano .env
 chmod 600 .env
 ```
 
-В `.env` установите `OPENROUTER_API_KEY`, `HOST_PORT=8130` и `BIND_ADDR=127.0.0.1`. Уберите `HTTP_PROXY` и `HTTPS_PROXY`, если они заданы. Не копируйте ключ в команды, логи или Git.
+В `.env` ничего секретного не пишем. Несекретные настройки по желанию: модели, `MAX_UPLOAD_MB`,
+`HOST_PORT`. По умолчанию порт `8130` и лимит 100 МБ уже заданы в `docker-compose.vps.yml`.
 
-Ожидается: `grep -E '^(HOST_PORT|BIND_ADDR)=' .env` показывает `8130` и `127.0.0.1`; права файла — `-rw-------`. Лимит размера на сервере включается автоматически из `docker-compose.vps.yml` (`MAX_UPLOAD_MB`, по умолчанию 100 МБ); чтобы поставить другой, добавьте `MAX_UPLOAD_MB=` в `.env`.
+Прописать проект в карту соответствий (одна строка, в конец `/opt/secrets/projects.conf`):
 
-## 2. Запустить контейнер
+```
+/opt/my_projects/video-transcript|OPENROUTER_API_KEY|OPENROUTER_API_KEY
+```
+
+Накатить и проверить:
+
+```bash
+python3 /opt/secrets/render-env.py --check     # покажет расхождение по OPENROUTER_API_KEY
+python3 /opt/secrets/render-env.py             # впишет ключ в .env, chmod 600
+grep -c '^OPENROUTER_API_KEY=sk-or-' .env      # ожидается 1
+```
+
+`apply.sh` перезапускает сервисы, но он перебирает известные ему проекты — наш добавляется в него
+отдельной строкой (см. §8 «Ротация ключа»).
+
+## 3. Запуск контейнера
+
+На сервере используется только `docker-compose.vps.yml` (так же, как у ai-saller и ai-recruiter):
 
 ```bash
 cd /opt/my_projects/video-transcript
-docker compose -f docker-compose.yml -f docker-compose.vps.yml config
+docker compose -f docker-compose.vps.yml config --quiet && echo CONFIG_OK
+docker compose -f docker-compose.vps.yml up -d --build
+curl -s http://127.0.0.1:8130/health          # {"status":"ok"}
+docker compose -f docker-compose.vps.yml ps   # web ... Up (healthy)
 ```
 
-Ожидается в конфигурации: публикация `127.0.0.1:8130:8000`, mount `video_transcript_data:/data`, переменные прокси пустые.
+`config` без `--quiet` печатает значения `.env`, включая ключ — не запускать при записи экрана.
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
-curl -fsS http://127.0.0.1:8130/health
-docker compose -f docker-compose.yml -f docker-compose.vps.yml ps
-```
+Данные — каталог `./data` проекта (bind `./data:/data`), JSON в `./data/meetings`.
+Он переживает пересборку и не попадает в Git.
 
-Ожидается: `{"status":"ok"}` и сервис `web` в состоянии `Up (healthy)`. Проверьте том:
+## 4. Регистрация в demo-gate
 
-```bash
-docker volume inspect video_transcript_data --format '{{.Name}} {{.Mountpoint}}'
-```
-
-Ожидается имя `video_transcript_data` и путь Docker к его данным.
-
-## 3. Зарегистрировать приложение в demo-gate
-
-Откройте `/opt/demo-gate/projects.json` и добавьте этот объект внутрь корневого JSON-объекта. Не заменяйте весь файл, сохраните соседние проекты и корректные запятые:
+Файл `/opt/demo-gate/projects.json`, добавить объект внутрь корневого JSON (не заменять файл,
+соседние проекты и запятые сохранить):
 
 ```json
 "video-transcript": {
@@ -101,13 +86,14 @@ docker volume inspect video_transcript_data --format '{{.Name}} {{.Mountpoint}}'
 }
 ```
 
-Одна отправка `POST /upload` расходует одну запись из квоты `meetings`, включая загрузку точного дубля (шлюз видит HTTP-запрос до проверки хэша). Ожидается: JSON проверяется без ошибок:
+Одна отправка `POST /upload` списывает одну запись квоты, включая точный дубль (шлюз считает
+HTTP-запрос до проверки хэша).
 
 ```bash
 python3 -m json.tool /opt/demo-gate/projects.json >/dev/null && echo 'projects.json: OK'
 ```
 
-## 4. Сгенерировать и применить конфигурацию Caddy
+## 5. Caddy
 
 ```bash
 cd /opt/demo-gate
@@ -116,66 +102,64 @@ sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
-Ожидается сообщение `Valid configuration` от Caddy и успешный код возврата `systemctl reload`.
+Caddyfile и `/etc/caddy/demos/*` руками не правятся — только реестр и генератор.
 
-## 5. Выдать демо-ссылку
+## 6. Демо-ссылка
 
 ```bash
 cd /opt/demo-gate
 python3 gate.py grant --project video-transcript --tier client --note "демо"
 ```
 
-Скопируйте выданную ссылку вида `https://video-transcript.praktik-ai.ru/?k=t_...` и передайте её пользователю. Не публикуйте токен в репозитории. Без токена шлюз показывает страницу доступа; `/health` проксируется напрямую и остаётся доступным для healthcheck.
+В выводе — `https://video-transcript.praktik-ai.ru/?k=t_...`. Это и отправляется заказчику.
+Без ссылки шлюз показывает страницу доступа; `/health` проксируется напрямую.
 
-## 6. Проверить доступ и квоту
+## 7. Приёмка на сервере
 
-В браузере откройте выданную ссылку. Ожидается переход на чистый домен, установка сессии шлюза и доступная рабочая страница. Загрузите одну короткую тестовую запись; в приложении ожидаются статус «Готово», стоимость и результат.
+1. Без cookie домен отдаёт страницу шлюза, а не приложение.
+2. По ссылке `?k=...` открывается рабочая страница, ставится cookie `demo_sid`.
+3. Загрузка `meeting_dialog.mp4` (02:13, ≈$0.009): статус «Обрабатывается» → «Готово», в карточке
+   стоимость и конспект.
+4. Четвёртая загрузка при тире `client` (3 записи) получает отказ шлюза.
+5. `docker compose -f docker-compose.vps.yml restart` — встречи на месте.
+6. `python3 /opt/demo-gate/gate.py list --project video-transcript` показывает расход;
+   `gate.py revoke t_...` закрывает доступ.
 
-На сервере проверьте расход:
-
-```bash
-cd /opt/demo-gate
-python3 gate.py list --project video-transcript
-```
-
-Ожидается созданный grant и увеличение `meetings` после `POST /upload`. Тир `client` допускает три запроса. Повторная загрузка точного дубля расходует квоту шлюза, хотя приложение не запускает повторную расшифровку. После проверки отзовите тестовую ссылку:
-
-```bash
-python3 gate.py revoke t_ВСТАВЬТЕ_ВЫДАННЫЙ_ТОКЕН
-```
-
-Ожидается подтверждение отзыва; ранее выданная ссылка больше не открывает приложение.
-
-## 7. Резервная копия и восстановление
-
-Создать архив из корня проекта:
+## 8. Бэкап, восстановление, ротация ключа
 
 ```bash
 cd /opt/my_projects/video-transcript
-bash deploy/backup.sh
-ls -lh backups/meetings-*.tar.gz | tail -n 1
+bash deploy/backup.sh                 # backups/meetings-<UTC>.tar.gz, хранятся 14 последних
 ```
 
-Ожидается строка `Backup created: .../backups/meetings-<UTC-время>.tar.gz`; хранятся последние 14 архивов.
-
-Для восстановления сначала остановите сервис и выберите нужный архив. Команда ниже заменяет текущую папку встреч содержимым архива:
+Восстановление (данные лежат на хосте, контейнер можно не останавливать):
 
 ```bash
 cd /opt/my_projects/video-transcript
-ARCHIVE="$(ls -1t backups/meetings-*.tar.gz | head -n 1)"
-docker compose -f docker-compose.yml -f docker-compose.vps.yml stop web
-docker run --rm -v video_transcript_data:/data -v "$PWD/backups:/backups:ro" alpine sh -c "rm -rf /data/meetings && tar xzf /backups/$(basename "$ARCHIVE") -C /data"
-docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d web
-curl -fsS http://127.0.0.1:8130/health
+ARCHIVE="$(ls -1t backups/meetings-*.tar.gz | head -1)"
+docker compose -f docker-compose.vps.yml stop web
+rm -rf data/meetings && tar xzf "$ARCHIVE" -C data
+docker compose -f docker-compose.vps.yml start web
+curl -s http://127.0.0.1:8130/health
 ```
 
-Ожидается `{"status":"ok"}`. Восстановление должно выполняться из доверенного архива и сначала проверяться на копии тома.
+Ротация ключа: правится только `/opt/secrets/portfolio.env`. Чтобы `apply.sh` перезапускал и наш
+контейнер, в его блок «перезапуск контейнеров» добавляется строка
 
-## Эксплуатация
+```
+recreate /opt/my_projects/video-transcript docker-compose.vps.yml
+```
 
-- Обновление: `git pull --ff-only`, затем
-  `docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build`. Если доставка
-  идёт архивом (вариант Б в §1) — повторите передачу архива и пересоберите.
+и в блок health — `http://127.0.0.1:8130/health`. Дальше `/opt/secrets/apply.sh` накатывает ключ
+во все проекты и перезапускает их (для Docker нужен `up -d --force-recreate`: `restart` новый
+`env_file` не подхватывает).
+
+## 9. Эксплуатация
+
+- Обновление: `git pull --ff-only`, затем `docker compose -f docker-compose.vps.yml up -d --build`.
 - Бэкап перед обновлением: `bash deploy/backup.sh`.
-- Данные: именованный том `video_transcript_data`; JSON лежат в `/data/meetings`.
-- Приложение не содержит собственной авторизации. Не публикуйте `8130` на внешнем интерфейсе и проверяйте домен только через общий `demo-gate`.
+- Логи: `docker compose -f docker-compose.vps.yml logs --tail=50`, Caddy — `journalctl -u caddy`.
+- Лимит размера на сервере — `MAX_UPLOAD_MB` (по умолчанию 100 МБ из compose); длинные записи
+  на демо не загружаются, меняется переменной в `.env`.
+- Своей авторизации в приложении нет: порт 8130 не публиковать наружу, доступ только через
+  `demo-gate`.
