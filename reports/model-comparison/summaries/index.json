@@ -1,0 +1,68 @@
+[
+  {
+    "input": "monologue",
+    "model": "google/gemini-3.1-flash-lite",
+    "cost": 0.00029025,
+    "attempts": 1,
+    "decision_n": 0,
+    "task_n": 0,
+    "question_n": 1,
+    "dropped_n": 0,
+    "file": "reports\\model-comparison\\summaries\\monologue-gemini-3.1-flash-lite.json"
+  },
+  {
+    "input": "monologue",
+    "model": "deepseek/deepseek-v3.2",
+    "cost": 0.00012586,
+    "attempts": 1,
+    "decision_n": 0,
+    "task_n": 0,
+    "question_n": 2,
+    "dropped_n": 0,
+    "file": "reports\\model-comparison\\summaries\\monologue-deepseek-v3.2.json"
+  },
+  {
+    "input": "dialog",
+    "model": "google/gemini-3.1-flash-lite",
+    "cost": 0.0009065,
+    "attempts": 1,
+    "decision_n": 3,
+    "task_n": 4,
+    "question_n": 1,
+    "dropped_n": 2,
+    "file": "reports\\model-comparison\\summaries\\dialog-gemini-3.1-flash-lite.json"
+  },
+  {
+    "input": "dialog",
+    "model": "deepseek/deepseek-v3.2",
+    "cost": 0.000411068,
+    "attempts": 1,
+    "decision_n": 3,
+    "task_n": 4,
+    "question_n": 1,
+    "dropped_n": 0,
+    "file": "reports\\model-comparison\\summaries\\dialog-deepseek-v3.2.json"
+  },
+  {
+    "input": "lecture_187",
+    "model": "google/gemini-3.1-flash-lite",
+    "cost": 0.0015375,
+    "attempts": 1,
+    "decision_n": 0,
+    "task_n": 2,
+    "question_n": 0,
+    "dropped_n": 0,
+    "file": "reports\\model-comparison\\summaries\\lecture_187-gemini-3.1-flash-lite.json"
+  },
+  {
+    "input": "lecture_187",
+    "model": "deepseek/deepseek-v3.2",
+    "cost": 0.00162288,
+    "attempts": 1,
+    "decision_n": 0,
+    "task_n": 0,
+    "question_n": 0,
+    "dropped_n": 0,
+    "file": "reports\\model-comparison\\summaries\\lecture_187-deepseek-v3.2.json"
+  }
+]

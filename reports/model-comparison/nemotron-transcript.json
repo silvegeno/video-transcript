@@ -1,0 +1,128 @@
+{
+  "model": "nvidia/nemotron-3.5-transcribe",
+  "duration": 2111.583333,
+  "text": "Связь проверим давайте. Как меня слышно? Так, вижу, что слышно отлично. Появились какие вопросы. Нет вопросов, да? Ну давайте тогда к теме сегодняшнего занятия перейдем. Сегодня нам тут рассмотреть нужно структуру федерального закона сто восемьдесят семь. Ну и ряд дополнительных вопросов мы с вами посмотрим, которые тоже достаточно важны. И не знаю, озвучивали вам или нет их. Значит, по поводу самого закона, видите, да, вступил в силу у нас первое января две тысячи восемнадцатого года. И под его ПИТУ попали все те организации, которые перечислены по сферам деятельности, да, четырнадцать сфер деятельности. Изначально, конечно, было thirteen, но потом счастливчиками стали у нас Росреестр, их добавили. Идея самого закона обеспечить безопасность критической информационной инфраструктуры, даже в случае, если вдруг в отношении таких объектов проводятся атаки. Задача защитить вот такого рода воздействий. Вот она разница, да, между компьютерной атакой и компьютерным инцидентом. То есть, видите, атака это обязательно умышленное деяние. Какие объекты попадают перечислены. По поводу ИСПДН я спрашивал у вас, да, попадает ИСПДН в объекты КИИ или нет. Вот смотрите да у нас перечислены информационные системы и ТКС и автоматизированные системы управления А вопрос по ИСПДН Вот если мы субъект КИИ и у нас не информационная система а информационная система по обработке персональных данных Будет она являться объектом КИИ или нет Ну юристы бы сказали как Смотрите мы же все буквально понимаем да если с юридической стороны смотреть Здесь написано четко информационная система а не ИСПДН Значит из ПДН не попадает в саму суть да в базу в объекты КИИ Поэтому его даже с типовым перечнем сверять не нужно three types of objects is and tks a su ispdno no on the actual question which in general is quite interesting enough around it very many copies were broken into here fought yes and from one side and from the side of regulators quite strongly and subsequently this led even to the fact that mincirc released even clarification that ispd is a special case of information system in order to close this question because here lawyers in organizations yes they thought so well here there is no ispd we all understand literally yes in the law everything is written exactly here this is not there so it does not fall Ну тут нужно понимать да что из ПДН это частный случай информационной системы и если у вас объект представляет собой именно информационную систему по обработке персональных данных это не значит что она не будет являться объектом КИА она тоже будет дальше определить незначительный объект это под объекты которые ничего категория незначительный да понятное дело не получил категорию ну что такое СУ у нас есть целый ГОСТ который в общем-то определяет что у нас туда подпадает под эти АСУ так дальше информационные системы требования да какие у нас есть да которые определяют защиту информационных систем помимо да двести тридцать пять двести тридцать девять которые относятся к ИИ так не запомнили да сто семнадцатый приказ стэк вот если персданные обрабатываются да добавляется двадцать один ну и естественно сто пятьдесят два фзе помимо этого да еще двести тридцать пять и двести тридцать девять кишные два приказа вот уже да на информационную систему сколько требований у нас распространяется ИТКС это вотчи на кого кто у нас курирует такого рода объекты Министерство цифрового развития да или как его сейчас в последнее время называют да Министерство цифровой деградации с учетом того что они там намудрили с блокировками у них тоже да свои требования есть мы вчера посмотрели в общем-то эти документы АСУшки они очень разные есть да есть АСУ по управлению технологическими процессами да есть АСУ по управлению предприятиями да вот то есть достаточно много их там в общем целый ГОСТ который описывает да что они из себя представляют Вот в принципе вот она структура АСУ да есть центральный сервер который управляет различными контроллерами да есть система на случай аварий да которая у нас отключит если там допустим какое-то опасное или производство или какой-то процесс технологически опасный например ядерная электростанция есть естественно операторы которые в режиме реального времени следят за всеми этими процессами и пользуются операционными системами реального времени и есть конечно службы поддерживающие да которые инженеры и в случае если вдруг там что-то вышло из строя они подключаются на работу коллеги I literally disconnect for a minute. So, let's go further. Clear, yes, yes, what is this. Here, if I understand, the topic is not necessarily there in the controller, these could be there stands with CPU which are also controlled there, yes. This could be energy, this could be there and management there of water supply, this could be management, yes, there in general metro, for example, yes, also such solutions exist. Well, by the way, I said, yes, here metropolitan wanted to transition to Astro Linux. And when Ruzbitech issued them a price for transition to their solution, metropolitan paid programmers from the side, and those for them developed their own operating system, they certified it and are now feeling perfectly comfortable on their own product. Regarding the powers which were shared between the government and the president here in the part of implementation one zero eight seven F Z. You see, in the first place yes the president here the main directions of state policy in the field of protection of information information security defines. What document? Doctrine yes remember there is such our decree of the president sixteen year. Next. Defines the organs which here what answer for ensuring security and for detection prevention elimination of consequences of computer attacks. Stack FSB. Here. Ну и основные задачи связанные с гособкой это опять же вотчину президента то есть указами да он регулирует эти процессы что у нас определяет правительство критерии значимости по которым мы определяем категорию это какое постановление правительства вчера с вами смотрели сто двадцать семь так порядок осуществления госконтроля вот два документа которые в общем-то вы должны знать я рекомендую их почитать вот ну есть еще да Минцифры документ тут реже в общем-то он нас касается потому что так вот представители операторов связи не так то часто на курсы появляются Вот, но и в целом, да, поменьше их, чем всего остального. А вот первые два распространяются абсолютно на всех. И, конечно, лучше их почитать. В стэку, да, президент у нас дал вот такие вот полномочия в части защиты КИ в рамках сто восемьдесят седьмого ФЗ. Видите, да? То есть предложение о совершенствовании нормативно-правового регулирования, правовая защита информации. Ведут они реестр, опять же, утверждают форму тех, скажем так, сведений, которые мы направляем по результатам категорирования в Австэйк России. Требования по обеспечению безопасности. Приказы двести тридцать пять, двести тридцать девять. Ну и госконтроль. And so since state control they conduct then and the form of the act which by results of this state control is formed again they approve. In the part of FSB Russia you see all practically related to state control incidents. Assessment of information security of objects of critical information infrastructure protection against computer attacks. Information which in state control should fall under the order of informing about computer incidents. Deadlines remember yes three hours and one day we have for informing. Three hours for significant objects one day for all others. Order of exchange of information about computer incidents between subjects. Organizations installation of means of state secret. Related to this order and technical conditions installation of such means. And to the means themselves requirements again establishes FSB of Russia. Legal protection of information also on them because certain documents they develop. Everything related to state secret again with them. And important moment that FSB carries out well rather NKCKE entering into composition of FSB exactly coordination of activity of subjects of questions detection prevention and elimination of consequences of computer attacks. To be precise NKCKE is which coordinating body exactly it connects everyone including by hands and feet when certain moments arise so what exceptions are there so Central Bank of Russia the order of informing FSB of Russia about computer incidents they develop themselves independently so yes they coordinate it with FSB of Russia but everything that relates to financial activity they develop themselves independently the same applies to Ministry of Digital Development you see yes federal law on communications certain points here in part KI there are changes made and Ministry of Digital Development more precisely Ministry of Digital Development interacts with them directly with FSB people Вот как раз-таки по вот этому вопросу. По установке таких средств. В их сетях. Ну а теперь давайте посмотрим, какие права есть у нас у субъектов КИИ. Ну и если посмотреть на эти права, они больше похожи на обязанности. Единственное, что тут какое у нас тут право, это получать от стэк России информацию, необходимую для обеспечения безопасности объектов КИИ. То есть те самые требования. От ФСБ информацию о способах проведения компьютерных атак и методах их предупреждения и ликвидации. А дальше, смотрите, да, при наличии согласия ФСБ России и за свой счет приобретать, арендовать, устанавливать и обслуживать средства, предназначенные для обнаружения, предупреждения ликвидации компьютерных атак. Ну и разрабатывать и осуществлять мероприятия по обеспечению безопасности. То есть вот двести тридцать пять и двести тридцать девять это обязательная вещь, которую мы должны выполнять, потому что регулятор от нас требует. Но если мы что-то свое разработаем, никто нам мешать не будет. Это наше право. But in this case yes here all these activities which we developed on top of what the regulator tells us they naturally will be documented by our internal documents and during the inspection the inspector having reviewed them again the inspection will be structured in such a way as to check whether you are carrying out what you yourself have written down the requirements which you have established for your organization are being carried out by you well regarding the obligations you see the obligations are divided why because for those subjects which have significant objects slightly more of them those which do not have significant objects all subjects of k i In general the requirements are slightly smaller. First yes informing about computer incidents deadlines remembered. Next in the case of participation of the FSB of Russia in the investigation or discovery prevention elimination there of consequences of computer attacks. You in general must not hinder them you must assist them. Here incidentally sometimes arise in general well as I said yes according to Kaluga Astral certain moments. Hacked Kaluga Astral they almost a week remained silent there even longer. Nothing was said. And only after this period of time they came on contact and said that yes we have experienced an incident, we were hacked. So and so, we understand your dissatisfaction, but for a week we could not come out and explain why, because the FSB twisted our hands and feet there and said no information to be given until they collect the information. Next. If you have been equipped with the equipment needed for communication with the state regulatory body, then your task is to ensure the proper operation of such technical means. For significant objects, yes, for owners of significant objects, additional requirements are added. First of all, you must fulfill all requirements for ensuring the security of such objects. two hundred thirty five dash two hundred thirty nine стэк. Плюс мероприятия и меры по защите, которые выпустили в этом году в виде методического документа. Мы сегодня тоже должны немножко посмотреть этот документ. Дальше предписания выполнять. Тут, я думаю, тоже понятно. Реагировать на компьютерные инциденты. В любом случае, да, мы должны выстраивать этот процесс по реагированию на компьютерные инциденты. И тут, к слову сказать, У ФСТЭК есть очень хорошая методика, но мы с ней познакомимся дальше, на последующих занятиях, я вам её покажу, если не встречались с ней еще до сих пор. И видите, да, обеспечить беспрепятственный доступ должностных лиц, как в СТЭК, так и ФСБ, к значимым объектам при реализации полномочий по осуществлению госконтроля. Тут есть коллизия. Смотрите, рассказывали мне слушатели, они субъект КИ, аэропорт международный, пожалуйста, относится, да, к субъектам КИ. И вот приехали с проверкой к ним сотрудники ФСТЭК, а часть объекта находится за пограничной зоной. И вот они туда: Покажите нам объект. Они говорят: а мы вас не можем пустить, давайте загранпаспорт. А в СТЭКовцы же они все допущены, да, и у них загранпаспорта изъяты. Они говорят: у нас нет загранпаспорта, ну а как мы вас туда пустим? А тут нужно пограничный контроль проходить, для того чтобы туда в эту зону попасть. Без паспорта не пустим, вот у нас есть целый ФЗ, да, который определяет, в общем-то, всю эту процедуру. И пожалуйста, да, вот у них возник конфликт на этой почве. Почему? Потому что приказ, да, есть, который говорит нам о том, что в СТЭКовцы должны проходить, да, на эти объекты. Но есть целый закон, да, который говорит еще о том, что за пограничную территорию, да, за границу могут только при наличии соответствующих документов выходить люди. Это на коллизии, поэтому не всегда получается в рамках тех требований, которые устанавливают в СТЭК России, в общем-то, их допустить, да, или выполнить эти самые требования. По поводу ответственности, ответственность Зависит она разная от уровня есть за нарушение, да, эксплуатации инфраструктуры объектов критической или что-то информационной структуры, такое. в том числе, да, за воздействие на такие объекты. Она есть и уголовная, она есть и административная, она есть и, да, дисциплинарная внутри организации. Какие приказы, да, у нас в части обеспечения безопасности КИ со стороны ФСТЭК есть? Основные это 235, 239. Именно здесь установлены требования. Если брать дополнительный, да, это 236 приказ, форма, да, предоставления сведений.",
+  "utterances": [
+    {
+      "speaker": null,
+      "start": 1200.0,
+      "end": 1211.369999885559,
+      "text": "У ФСТЭК есть очень хорошая методика, но мы с ней познакомимся дальше, на последующих занятиях, я вам её покажу, если не встречались с ней еще до сих пор."
+    },
+    {
+      "speaker": null,
+      "start": 1212.9899997711182,
+      "end": 1220.7900009155273,
+      "text": "И видите, да, обеспечить беспрепятственный доступ должностных лиц, как в СТЭК, так и ФСБ, к значимым объектам при реализации полномочий по осуществлению госконтроля."
+    },
+    {
+      "speaker": null,
+      "start": 1221.8700008392334,
+      "end": 1224.9699993133545,
+      "text": "Тут есть коллизия. Смотрите,"
+    },
+    {
+      "speaker": null,
+      "start": 1226.0100002288818,
+      "end": 1227.7299995422363,
+      "text": "рассказывали мне слушатели,"
+    },
+    {
+      "speaker": null,
+      "start": 1228.8799991607666,
+      "end": 1231.1499996185303,
+      "text": "они субъект КИ,"
+    },
+    {
+      "speaker": null,
+      "start": 1232.2900009155273,
+      "end": 1233.7799987792969,
+      "text": "аэропорт международный,"
+    },
+    {
+      "speaker": null,
+      "start": 1235.4360008239746,
+      "end": 1244.0200004577637,
+      "text": "пожалуйста, относится, да, к субъектам КИ. И вот приехали с проверкой к ним сотрудники ФСТЭК, а часть объекта находится за пограничной зоной."
+    },
+    {
+      "speaker": null,
+      "start": 1245.1949996948242,
+      "end": 1256.0400009155273,
+      "text": "И вот они туда: Покажите нам объект. Они говорят: а мы вас не можем пустить, давайте загранпаспорт. А в СТЭКовцы же они все допущены, да, и у них загранпаспорта изъяты."
+    },
+    {
+      "speaker": null,
+      "start": 1257.25,
+      "end": 1297.6399993896484,
+      "text": "Они говорят: у нас нет загранпаспорта, ну а как мы вас туда пустим? А тут нужно пограничный контроль проходить, для того чтобы туда в эту зону попасть. Без паспорта не пустим, вот у нас есть целый ФЗ, да, который определяет, в общем-то, всю эту процедуру. И пожалуйста, да, вот у них возник конфликт на этой почве. Почему? Потому что приказ, да, есть, который говорит нам о том, что в СТЭКовцы должны проходить, да, на эти объекты. Но есть целый закон, да, который говорит еще о том, что за пограничную территорию, да, за границу могут только при наличии соответствующих документов выходить люди."
+    },
+    {
+      "speaker": null,
+      "start": 1299.2300033569336,
+      "end": 1308.6100006103516,
+      "text": "Это на коллизии, поэтому не всегда получается в рамках тех требований, которые устанавливают в СТЭК России, в общем-то, их допустить, да, или выполнить эти самые требования."
+    },
+    {
+      "speaker": null,
+      "start": 1314.8199996948242,
+      "end": 1320.4199981689453,
+      "text": "По Зависит поводу ответственности, ответственность от она разная есть за нарушение, да,"
+    },
+    {
+      "speaker": null,
+      "start": 1322.6100006103516,
+      "end": 1334.6799926757812,
+      "text": "эксплуатации объектов критической информационной структуры, в том числе, да, за воздействие на такие объекты. Она есть и уровня уголовная, она есть и административная, инфраструктуры она есть и, да,"
+    },
+    {
+      "speaker": null,
+      "start": 1336.1399993896484,
+      "end": 1338.8200073242188,
+      "text": "дисциплинарная внутри организации."
+    },
+    {
+      "speaker": null,
+      "start": 1357.479995727539,
+      "end": 1369.8200073242188,
+      "text": "Какие приказы, да, у нас в части обеспечения безопасности или КИ со стороны ФСТЭК есть? Основные что-то это 235, 239. Именно здесь установлены требования."
+    },
+    {
+      "speaker": null,
+      "start": 1371.020004272461,
+      "end": 1375.229995727539,
+      "text": "Если брать дополнительный, такое. да, это 236 приказ,"
+    },
+    {
+      "speaker": null,
+      "start": 1376.8000030517578,
+      "end": 1379.1000061035156,
+      "text": "форма, да, предоставления сведений."
+    }
+  ],
+  "chunks": [
+    {
+      "index": 0,
+      "offset": 0.0,
+      "usage": {
+        "seconds": 1200,
+        "cost": 0.02000004
+      },
+      "speaker_ids": []
+    },
+    {
+      "index": 1,
+      "offset": 1200.0,
+      "usage": {
+        "seconds": 911.552,
+        "cost": 0.0303546816
+      },
+      "speaker_ids": []
+    }
+  ],
+  "speaker_maps": [
+    {},
+    {}
+  ],
+  "elapsed": 67.0
+}
