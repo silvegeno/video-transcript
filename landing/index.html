@@ -15,8 +15,8 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preload" href="assets/landing/golos-cyr.v1.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/landing/literata-cyr.v1.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="assets/landing/tokens.v1.css">
-  <link rel="stylesheet" href="assets/landing/styles.v1.css">
+  <link rel="stylesheet" href="assets/landing/tokens.v2.css">
+  <link rel="stylesheet" href="assets/landing/styles.v2.css">
 </head>
 <body>
 <a class="skip" href="#main">Перейти к содержанию</a>
@@ -50,11 +50,37 @@
         <p class="hero-note">MP4 и WebM · записи от пары минут до часа и дольше · от 2 ₽ за встречу</p>
       </div>
       <div class="hero-visual">
-        <figure class="shot">
-          <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>конспект встречи</span></div>
-          <img src="assets/landing/shot-summary.v1.webp" width="1200" height="917" alt="Экран с конспектом встречи: краткое содержание, решения и задачи с исполнителями" fetchpriority="high" decoding="async">
+        <figure class="product-preview" aria-label="Пример: фрагмент расшифровки и конспект встречи">
+          <div class="preview-topbar">
+            <span class="preview-live"><i></i> результат обработки</span>
+            <span class="preview-duration">38 мин · 2 спикера</span>
+          </div>
+          <div class="preview-columns">
+            <section class="preview-transcript" aria-label="Фрагмент расшифровки">
+              <div class="preview-section-label"><span>01</span> ФРАГМЕНТ РАСШИФРОВКИ</div>
+              <div class="waveform" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <p class="transcript-line"><span class="speaker speaker-one">Спикер 1</span><span>Давайте зафиксируем, что нужно сделать до запуска.</span></p>
+              <p class="transcript-line"><span class="speaker speaker-two">Спикер 2</span><span>Я подготовлю тексты и проверю мобильную версию.</span></p>
+              <p class="transcript-line transcript-muted"><span class="speaker speaker-one">Спикер 1</span><span>Хорошо, вернёмся к результату в четверг.</span></p>
+              <div class="preview-time">12:34—12:51</div>
+            </section>
+            <section class="preview-summary" aria-label="Фрагмент конспекта">
+              <div class="preview-section-label"><span>02</span> КОНСПЕКТ ВСТРЕЧИ</div>
+              <div class="summary-block">
+                <h3>Решение</h3>
+                <p>Проверить мобильную версию до запуска.</p>
+                <span class="quote-mark">«…проверю мобильную версию»</span>
+              </div>
+              <div class="summary-block task-block">
+                <h3><i></i> Задача · Спикер 2</h3>
+                <p>Подготовить тексты и проверить мобильную версию.</p>
+                <span class="task-deadline">Срок: четверг</span>
+              </div>
+              <div class="summary-foot"><span class="check-mark">✓</span> Пункты подтверждены цитатами</div>
+            </section>
+          </div>
         </figure>
-        <p class="shot-caption">Краткое содержание, решения и задачи с ответственными — из одной записи</p>
+        <p class="shot-caption">От живой речи — к решениям и задачам, которые можно проверить</p>
       </div>
     </div>
   </section>

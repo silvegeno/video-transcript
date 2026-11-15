@@ -77,6 +77,15 @@
   --font-body: "Golos Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
 
+  /* компактная шкала: текст, подписи и заголовки сохраняют ясный ритм */
+  --type-caption: 14px;
+  --type-small: 15px;
+  --type-body: 17px;
+  --type-lead: 19px;
+  --type-h3: 21px;
+  --type-h2: clamp(30px, 3vw, 40px);
+  --type-h1: clamp(38px, 4.2vw, 58px);
+
   /* геометрия */
   --w: 1160px;
   --radius: 10px;
