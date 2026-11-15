@@ -9,8 +9,8 @@
 3) рабочая страница: список встреч, статусы, раскрытие, ошибки по §6 ТЗ; лендинг не трогать;
 4) МАКСИМАЛЬНО ВАЖНО: своей авторизации в приложении НЕ делать — ни пароля, ни токена.
    Доступ на сервере закрывает общий шлюз /opt/demo-gate (Caddy forward_auth, ссылка ?k=,
-   cookie demo_sid, квоты из projects.json). Подключение по §6 брифа: slug meeting-notes,
-   домен meeting-notes.praktik-ai.ru, порт 8130, счётчик квоты meetings, POST /upload = одна
+   cookie demo_sid, квоты из projects.json). Подключение по §6 брифа: slug video-transcript,
+   домен video-transcript.praktik-ai.ru, порт 8130, счётчик квоты meetings, POST /upload = одна
    запись. /health должен отвечать без авторизации;
 5) MAX_UPLOAD_MB вернуть;
 6) docs/vps.md + deploy/backup.sh + docker-compose.vps.yml с именованным томом.
@@ -32,4 +32,4 @@ tools/resummarize.py на сохранённых встречах. Бюджет 
 
 Коммиты по частям (api / ui / deploy), без пуша. В конце отчёт: что проверено вживую
 с выводом команд, какие тесты добавлены, что осталось, стоимость прогонов,
-ссылка на демо и вывод `python3 /opt/demo-gate/gate.py list --project meeting-notes`.
+ссылка на демо и вывод `python3 /opt/demo-gate/gate.py list --project video-transcript`.

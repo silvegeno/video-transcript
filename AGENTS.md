@@ -51,7 +51,7 @@ docs/
 - 2026-11-15: порт по умолчанию 8767 (`HOST_PORT`), публикация только на `127.0.0.1` (`BIND_ADDR`) — наружу только за прокси и шлюзом демо. 8000 на машине занят проектом Vyborg.
 - 2026-11-15: зависимости закреплены точными версиями в `requirements.txt` (fastapi 0.163.0, uvicorn 0.54.0, httpx 0.28.1, python-dotenv 1.2.4, python-multipart 0.0.33, jinja2 3.1.6) — проверено сборкой и живым прогоном.
 - 2026-11-15: прокси до OpenRouter внутри контейнера — `HTTP_PROXY=http://host.docker.internal:10809` (в compose есть `extra_hosts: host.docker.internal:host-gateway`), иначе `127.0.0.1:10809` внутри контейнера указывает на сам контейнер.
-- 2026-11-15: доступ — без своей авторизации в приложении. На VPS 109.66.243.108 демо закрывает общий шлюз `/opt/demo-gate` (Caddy `forward_auth`, ссылка `?k=<токен>` → cookie `demo_sid`, квоты из `/opt/demo-gate/projects.json`); приложение слушает `127.0.0.1` и доверяет шлюзу. Slug `meeting-notes`, домен `meeting-notes.praktik-ai.ru`, порт `8130`, счётчик квоты `meetings` (POST `/upload` = одна запись).
+- 2026-11-15: доступ — без своей авторизации в приложении. На VPS 109.66.243.108 демо закрывает общий шлюз `/opt/demo-gate` (Caddy `forward_auth`, ссылка `?k=<токен>` → cookie `demo_sid`, квоты из `/opt/demo-gate/projects.json`); приложение слушает `127.0.0.1` и доверяет шлюзу. Slug `video-transcript`, домен `video-transcript.praktik-ai.ru`, порт `8130`, счётчик квоты `meetings` (POST `/upload` = одна запись).
 - 2026-11-15: план доработок этапов 3–4 (фоновая обработка, API по §5 ТЗ, интерфейс, ошибки §6, подключение к шлюзу, VPS) — `docs/этап-3.md`, текст для Codex — `docs/prompt-этап-3.txt`.
 
 ## Окружение этой машины
