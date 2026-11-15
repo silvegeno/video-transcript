@@ -2,7 +2,7 @@
   {
     "input": "monologue",
     "model": "google/gemini-3.1-flash-lite",
-    "cost": 0.00029025,
+    "cost": 0.00036375,
     "attempts": 1,
     "decision_n": 0,
     "task_n": 0,
@@ -13,18 +13,18 @@
   {
     "input": "monologue",
     "model": "deepseek/deepseek-v3.2",
-    "cost": 0.00012586,
+    "cost": 0.000109648,
     "attempts": 1,
     "decision_n": 0,
     "task_n": 0,
-    "question_n": 2,
+    "question_n": 0,
     "dropped_n": 0,
     "file": "reports\\model-comparison\\summaries\\monologue-deepseek-v3.2.json"
   },
   {
     "input": "dialog",
     "model": "google/gemini-3.1-flash-lite",
-    "cost": 0.0009065,
+    "cost": 0.0009305,
     "attempts": 1,
     "decision_n": 3,
     "task_n": 4,
@@ -35,7 +35,7 @@
   {
     "input": "dialog",
     "model": "deepseek/deepseek-v3.2",
-    "cost": 0.000411068,
+    "cost": 0.00031882,
     "attempts": 1,
     "decision_n": 3,
     "task_n": 4,
@@ -46,9 +46,9 @@
   {
     "input": "lecture_187",
     "model": "google/gemini-3.1-flash-lite",
-    "cost": 0.0015375,
+    "cost": 0.001632,
     "attempts": 1,
-    "decision_n": 0,
+    "decision_n": 1,
     "task_n": 2,
     "question_n": 0,
     "dropped_n": 0,
@@ -57,7 +57,7 @@
   {
     "input": "lecture_187",
     "model": "deepseek/deepseek-v3.2",
-    "cost": 0.00162288,
+    "cost": 0.000275688,
     "attempts": 1,
     "decision_n": 0,
     "task_n": 0,

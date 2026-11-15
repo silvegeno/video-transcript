@@ -71,8 +71,17 @@ docs/
 
 1. Ядро расшифровки + проверка провайдера — `docs/этап-1.md` (принят, коммит 98d7754).
 2. Пайплайн: нарезка, конспект, хранилище, восстановление — `docs/этап-2.md` (принят частично, коммит 239cb1e); исправление конспекта — `docs/этап-2-fix.md`.
-3. FastAPI + страница сделаны частично: загрузка, расшифровка, конспект, лендинг и рабочая страница в `presentation/`. Нет пароля, переименования меток, списка встреч на рабочей странице и поллинга (обработка идёт внутри запроса).
-4. Docker + README сделаны (2026-11-15): `Dockerfile`, `docker-compose.yml`, `.env.example`, `.dockerignore`, `/health`. Приёмка по §7 ТЗ не закрыта (нет пароля, редактирования меток, списка/статусов в UI).
+3. FastAPI + страница сделаны (2026-11-15): фоновая обработка + поллинг 2 с, список встреч со статусами и стоимостью, раскрытие, переименование и слияние меток, ошибки по §6 ТЗ, API `/api/meetings`, `/api/meetings/{id}`, `PATCH .../speakers`, дедупликация по SHA-256, лимит размера. Приёмка 4, 5, 6, 7, 9 из §7 ТЗ проверена локально.
+4. Docker и деплой: `Dockerfile`, `docker-compose.yml` (локально, bind `./data`), `docker-compose.vps.yml` (сервер, loopback 8130, лимит 100 МБ), `.env.example`, `deploy/backup.sh`, `docs/vps.md`. На VPS контейнер поднят и healthy; осталось подключение к шлюзу `demo-gate` (§4–6 `docs/vps.md`).
+
+## Состояние на 2026-11-15
+
+- Локально: `docker compose up -d --build` → `http://127.0.0.1:8767`, контейнер `video-transcript-web-1`, данные в `./data/meetings`, лимита размера нет.
+- Репозиторий: https://github.com/silvegeno/video-transcript (private), 23+ коммита, remote `origin` по SSH.
+- VPS 109.66.243.108: код в `/opt/my_projects/video-transcript` (клон по деплой-ключу `id_github_video_transcript` и алиасу `github-video-transcript`), контейнер `video-transcript-web-1` на `127.0.0.1:8130` — `Up (healthy)`, `/health` = `{"status":"ok"}`.
+- Ключ OpenRouter в `.env` на сервере приходит из `/opt/secrets/portfolio.env` рендером; в `/opt/secrets/projects.conf` добавлена строка проекта, в `apply.sh` — `recreate` и health-URL 8130. Правки сделаны с бэкапами `*.bak-<дата>`.
+- Не сделано: проект не добавлен в `/opt/demo-gate/projects.json`, блок Caddy не сгенерирован, демо-токен не выдан. Домен `video-transcript.praktik-ai.ru` уже указывает на сервер.
+- В `data/meetings` на сервере пока пусто; локально 13 встреч (в Git не попадают).
 
 ## Уточнения заказчика
 
