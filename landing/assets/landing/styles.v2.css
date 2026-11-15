@@ -225,3 +225,5 @@ p { margin: 0; }
   .cta-band .btn { width: 100%; justify-content: center; }
   .foot-note { margin-left: 0; width: 100%; }
 }
+
+.install-demo { margin-bottom: 0; padding-bottom: 14px; border-top: 0; }
