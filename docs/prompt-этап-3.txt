@@ -2,18 +2,24 @@
 
 Прочитай: AGENTS.md, docs/этап-3.md, Техническое задание.md (§3.4, §4.5, §4.7, §5, §6, §7).
 
-Этап 3: довести веб-часть до §3.4/§5 ТЗ и подготовить запуск на VPS. Ключевое:
+Этап 3: довести веб-часть до §3.4/§5 ТЗ и выложить демо на VPS по схеме портфолио. Ключевое:
 1) обработка уходит из HTTP-запроса в фон, страница опрашивает статусы раз в 2 с;
 2) GET /api/meetings без расшифровок + GET /api/meetings/{id} + PATCH .../speakers
    (переименование и слияние меток);
 3) рабочая страница: список встреч, статусы, раскрытие, ошибки по §6 ТЗ; лендинг не трогать;
-4) доступ по токену APP_TOKEN (пароля нет — так решил заказчик 2026-11-15):
-   Authorization: Bearer или ?token=, cookie после входа по ссылке, /health и страницы открыты;
+4) МАКСИМАЛЬНО ВАЖНО: своей авторизации в приложении НЕ делать — ни пароля, ни токена.
+   Доступ на сервере закрывает общий шлюз /opt/demo-gate (Caddy forward_auth, ссылка ?k=,
+   cookie demo_sid, квоты из projects.json). Подключение по §6 брифа: slug meeting-notes,
+   домен meeting-notes.praktik-ai.ru, порт 8130, счётчик квоты meetings, POST /upload = одна
+   запись. /health должен отвечать без авторизации;
 5) MAX_UPLOAD_MB вернуть;
-6) docs/vps.md: Caddy + HTTPS + compose на сервере, бэкап тома.
+6) docs/vps.md + deploy/backup.sh + docker-compose.vps.yml с именованным томом.
+
+Сервер: ubuntu@109.66.243.108, sudo без пароля, проекты в /opt/my_projects/,
+реестр шлюза /opt/demo-gate/projects.json, Caddyfile руками не править (gen_caddy.py --write).
 
 Docker на этой машине работает: docker compose up -d --build, docker compose ps, curl.
-Внутри контейнера прокси хоста — host.docker.internal:10809.
+Внутри контейнера прокси — host.docker.internal:10809.
 Python — .venv/Scripts/python.exe, тесты запускать с TMPDIR вне системного temp
 (иначе PermissionError на pytest-of-<user>). Сеть хоста — через прокси 127.0.0.1:10809.
 
@@ -24,5 +30,6 @@ presentation/index.html и styles.css (стили можно только доп
 Расшифровки заново не покупай: для проверок — samples/monologue.mp4 (30 с) и
 tools/resummarize.py на сохранённых встречах. Бюджет этапа $0.10.
 
-Коммиты по частям (api / ui / auth / vps), без пуша. В конце отчёт: что проверено вживую
-с выводом команд, какие тесты добавлены, что осталось, стоимость прогонов.
+Коммиты по частям (api / ui / deploy), без пуша. В конце отчёт: что проверено вживую
+с выводом команд, какие тесты добавлены, что осталось, стоимость прогонов,
+ссылка на демо и вывод `python3 /opt/demo-gate/gate.py list --project meeting-notes`.
