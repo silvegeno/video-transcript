@@ -1,0 +1,121 @@
+import asyncio
+import hashlib
+import threading
+
+import httpx
+import pytest
+from app import main, storage
+
+
+@pytest.fixture
+def app_env(tmp_path, monkeypatch):
+    monkeypatch.setenv('DATA_DIR', str(tmp_path))
+    monkeypatch.setenv('MAX_UPLOAD_MB', '1')
+    monkeypatch.setattr(main, '_busy', False)
+    storage.recover_interrupted()
+    return tmp_path
+
+
+async def make_client():
+    transport = httpx.ASGITransport(app=main.app, raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url='http://test')
+
+
+def test_upload_returns_processing_then_done_and_list_is_compact(app_env, monkeypatch):
+    async def scenario():
+        gate = threading.Event()
+        def fake_process(path):
+            # process_video runs in a worker thread; the event only gates completion briefly.
+            gate.wait(2)
+            return {'transcript': {'text': 'hello', 'utterances': [{'speaker': 0, 'text': 'hello'}],
+                                   'speakers': [0], 'usage': {'cost': .012}},
+                    'summary': {'summary': 'hello', 'decisions': [], 'tasks': [],
+                                'open_questions': [], 'usage': {'cost': .003}}}
+        monkeypatch.setattr(main, 'process_video', fake_process)
+        async with await make_client() as client:
+            response = await client.post('/upload', files={'file': ('clip.mp4', b'video bytes', 'video/mp4')})
+            assert response.status_code == 200
+            record = response.json()
+            assert record['status'] == 'processing'
+            busy = await client.post('/upload', files={'file': ('other.mp4', b'other', 'video/mp4')})
+            assert busy.status_code == 409
+            gate.set()
+            for _ in range(100):
+                detail = await client.get(f"/api/meetings/{record['id']}")
+                if detail.json()['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            done = detail.json()
+            assert done['status'] == 'done'
+            assert done['file_sha256'] == hashlib.sha256(b'video bytes').hexdigest()
+            listing = (await client.get('/api/meetings')).json()
+            assert 'transcript' not in listing[0]
+            assert listing[0]['cost_usd'] == pytest.approx(.015)
+            assert (await client.get(f"/api/meetings/{record['id']}")).json()['transcript']['text'] == 'hello'
+    asyncio.run(scenario())
+
+
+def test_duplicate_upload_rejected_without_second_meeting(app_env, monkeypatch):
+    async def scenario():
+        monkeypatch.setattr(main, 'process_video', lambda path: {
+            'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': .01}},
+            'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': .001}},
+        })
+        async with await make_client() as client:
+            first = await client.post('/upload', files={'file': ('clip.mp4', b'same bytes', 'video/mp4')})
+            assert first.status_code == 200
+            for _ in range(100):
+                detail = await client.get(f"/api/meetings/{first.json()['id']}")
+                if detail.json()['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            second = await client.post('/upload', files={'file': ('renamed.mp4', b'same bytes', 'video/mp4')})
+            assert second.status_code == 409
+            assert second.json()['detail']['code'] == 'duplicate'
+            assert len((await client.get('/api/meetings')).json()) == 1
+    asyncio.run(scenario())
+
+
+def test_upload_limit_rejects_before_creating_meeting(app_env):
+    async def scenario():
+        async with await make_client() as client:
+            response = await client.post('/upload', files={'file': ('large.mp4', b'x' * (1024 * 1024 + 1), 'video/mp4')})
+            assert response.status_code == 413
+            assert response.json()['detail']['code'] == 'too_large'
+            assert (await client.get('/api/meetings')).json() == []
+    asyncio.run(scenario())
+
+
+def test_speaker_rename_merge_invalid_id_and_health(app_env):
+    meeting = storage.create_meeting('speakers.mp4')
+    meeting.update(status='done', transcript={'speakers': [0, 1], 'utterances': [
+        {'speaker': 0, 'text': 'a'}, {'speaker': 1, 'text': 'b'}]}, speaker_labels={})
+    storage.save(meeting)
+    async def scenario():
+        async with await make_client() as client:
+            path = f"/api/meetings/{meeting['id']}/speakers"
+            response = await client.patch(path, json={'labels': {'0': 'Анна'}, 'merge': [[1, 0]]})
+            assert response.status_code == 200
+            saved = (await client.get(f"/api/meetings/{meeting['id']}")).json()
+            assert saved['transcript']['speakers'] == [0]
+            assert [u['speaker'] for u in saved['transcript']['utterances']] == [0, 0]
+            assert saved['speaker_labels'] == {'0': 'Анна'}
+            assert (await client.patch(path, json={'labels': {'9': 'X'}})).status_code == 400
+            assert (await client.get('/health')).status_code == 200
+            assert (await client.get('/api/meetings/not-a-valid-id')).status_code == 404
+    asyncio.run(scenario())
+
+
+def test_list_size_for_one_hundred_cards(app_env):
+    for i in range(100):
+        meeting = storage.create_meeting(f"meeting-{i}.mp4")
+        meeting.update(status='done', transcript={'speakers': [], 'utterances': []},
+                       summary={'summary': 'Короткое резюме', 'decisions': [], 'tasks': [], 'open_questions': []})
+        storage.save(meeting)
+    async def scenario():
+        async with await make_client() as client:
+            response = await client.get('/api/meetings')
+            assert response.status_code == 200
+            assert len(response.content) < 200 * 1024
+            assert all('transcript' not in item for item in response.json())
+    asyncio.run(scenario())

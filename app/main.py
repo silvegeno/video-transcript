@@ -1,12 +1,14 @@
-"""Small local web UI for submitting a video and viewing its transcript."""
+"""HTTP API and static pages for meeting transcription."""
 import asyncio
+import hashlib
+import logging
 import os
 from pathlib import Path
 import shutil
-import tempfile
+
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from app import storage
 from app.processing import process_video
 from app.stt import STTError
@@ -15,12 +17,42 @@ app = FastAPI(title='Конспект встреч')
 if not os.environ.get('OPENROUTER_API_KEY'):
     load_dotenv(Path(__file__).resolve().parents[1] / '.env', override=True)
 PRESENTATION_DIR = Path(__file__).resolve().parents[1] / 'presentation'
+DATA_DIR = Path(os.environ.get('DATA_DIR', './data'))
 _busy = False
 _lock = asyncio.Lock()
+
+ERROR_MESSAGES = {
+    'bad_file': 'Файл повреждён или это не видео MP4/WebM. Выберите другой файл.',
+    'no_audio': 'В этой записи нет звуковой дорожки — распознавать нечего.',
+    'too_large': 'Файл больше установленного лимита. Загрузите запись короче или сожмите её.',
+    'too_long': 'Запись длиннее 2 часов. Обработка такой длительности не поддерживается.',
+    'no_speech': 'Речь в записи не распознана: возможно, звук слишком тихий или отсутствует. Попробуйте другую запись.',
+    'provider_error': 'Сервис распознавания сейчас недоступен. Загрузите файл ещё раз через минуту.',
+    'audio_too_large': 'Не удалось подготовить аудиозапись для распознавания. Попробуйте другой файл.',
+    'summary_failed': 'Расшифровка готова, но составить конспект не удалось. Попробуйте загрузить файл ещё раз.',
+    'interrupted': storage.MESSAGE,
+    'processing_error': 'Не удалось обработать запись. Проверьте файл и попробуйте загрузить его ещё раз.',
+}
+
+
+def user_message(code):
+    return ERROR_MESSAGES.get(code, ERROR_MESSAGES['processing_error'])
+
+
+def tmp_dir():
+    path = DATA_DIR / 'tmp'
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 @app.on_event('startup')
 def startup():
+    tmp = tmp_dir()
+    for path in tmp.iterdir():
+        if path.is_file() or path.is_symlink():
+            path.unlink(missing_ok=True)
+        elif path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
     storage.recover_interrupted()
 
 
@@ -31,12 +63,7 @@ def index():
 
 @app.get('/index.html', response_class=HTMLResponse)
 def index_page():
-    return FileResponse(PRESENTATION_DIR / 'index.html', media_type='text/html')
-
-
-@app.get('/health')
-def health():
-    return {'status': 'ok'}
+    return index()
 
 
 @app.get('/workspace.html', response_class=HTMLResponse)
@@ -49,44 +76,136 @@ def styles():
     return FileResponse(PRESENTATION_DIR / 'styles.css', media_type='text/css')
 
 
-@app.get('/legacy-ui', response_class=HTMLResponse)
-def legacy_ui():
-    return '''<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Расшифровка встреч</title>
-<style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 18px;color:#172033}form,article{padding:20px;border:1px solid #d9dfeb;border-radius:12px;margin:18px 0}button{padding:10px 16px;cursor:pointer}pre{white-space:pre-wrap}.status{color:#53627a}article h2{font-size:18px}</style>
-<h1>Расшифровка встреч</h1><form id="upload"><label>Видео MP4 или WebM (до 100 МБ)<br><input name="file" type="file" accept="video/mp4,video/webm,.mp4,.webm" required></label> <button>Загрузить и обработать</button><p id="msg" class="status"></p></form><section id="meetings"></section>
-<script>const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function transcript(m){return (m.transcript?.utterances||[]).map(u=>`Спикер ${Number.isInteger(u.speaker)?u.speaker+1:'не определён'}: ${u.text}`).join('\\n')}function saveTranscript(id){let m=window.meetings.find(x=>x.id===id),blob=new Blob(['\\ufeff'+transcript(m)],{type:'text/plain;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(m.file_name||'расшифровка').replace(/\\.[^.]+$/,'')+'-расшифровка.txt';a.click();URL.revokeObjectURL(a.href)}async function refresh(){let r=await fetch('/api/meetings'),a=await r.json();window.meetings=a;document.querySelector('#meetings').innerHTML=a.map(m=>`<article><h2>${esc(m.file_name)}</h2><p>${esc(new Date(m.created_at).toLocaleString())} · ${esc(m.status)}</p>${m.error?`<p>${esc(m.error.message)}</p>`:''}${m.status==='done'?`<details><summary>Расшифровка и конспект</summary><h3>Конспект</h3><pre>${esc(JSON.stringify(m.summary,null,2))}</pre><h3>Полная расшифровка</h3><button onclick="saveTranscript('${esc(m.id)}')">Скачать расшифровку (.txt)</button><pre>${esc(transcript(m))}</pre></details>`:''}</article>`).join('');if(a.some(x=>x.status==='processing'))setTimeout(refresh,2000)}document.querySelector('#upload').onsubmit=async e=>{e.preventDefault();let msg=document.querySelector('#msg');msg.textContent='Загрузка и обработка…';let r=await fetch('/upload',{method:'POST',body:new FormData(e.target)}),j=await r.json();msg.textContent=r.ok?'Готово':(j.detail||'Ошибка');refresh()};refresh();</script></html>'''
+@app.get('/app.js')
+def app_js():
+    return FileResponse(PRESENTATION_DIR / 'app.js', media_type='application/javascript')
+
+
+@app.get('/health')
+def health():
+    return {'status': 'ok'}
 
 
 @app.get('/api/meetings')
 def meetings():
-    return storage.list_meetings()
+    return [storage.public_meeting(m) for m in storage.list_meetings()]
+
+
+@app.get('/api/config')
+def public_config():
+    return {'max_upload_mb': float(os.environ.get('MAX_UPLOAD_MB', '100'))}
+
+
+@app.get('/api/meetings/{meeting_id}')
+def meeting_detail(meeting_id: str):
+    try:
+        return storage.load(meeting_id)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, 'Встреча не найдена.')
+
+
+@app.patch('/api/meetings/{meeting_id}/speakers')
+def patch_speakers(meeting_id: str, body: dict):
+    labels = body.get('labels') or {}
+    merges = body.get('merge') or []
+    if not isinstance(labels, dict) or not isinstance(merges, list):
+        raise HTTPException(400, 'Некорректные метки говорящих.')
+    try:
+        meeting = storage.load(meeting_id)
+        valid = {str(s) for s in ((meeting.get('transcript') or {}).get('speakers') or [])}
+        normalized = {}
+        for key, value in labels.items():
+            if str(key) not in valid or not isinstance(value, str) or not value.strip():
+                raise ValueError('invalid speaker label')
+            normalized[str(int(key))] = value.strip()[:100]
+        numeric_merges = []
+        for pair in merges:
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ValueError('invalid merge')
+            source, target = (int(x) for x in pair)
+            if str(source) not in valid or str(target) not in valid:
+                raise ValueError('unknown speaker')
+            numeric_merges.append((source, target))
+        updated = storage.update_speakers(meeting_id, normalized, numeric_merges)
+        return storage.public_meeting(updated)
+    except FileNotFoundError:
+        raise HTTPException(404, 'Встреча не найдена.')
+    except (ValueError, TypeError):
+        raise HTTPException(400, 'Указана неверная метка говорящего или операция слияния.')
+
+
+async def _process_meeting(meeting_id, path):
+    global _busy
+    try:
+        result = await asyncio.to_thread(process_video, path)
+        meeting = storage.load(meeting_id)
+        meeting.update(result, status='done', error=None)
+    except Exception as exc:
+        code = getattr(exc, 'code', 'processing_error')
+        detail = str(exc)
+        key = os.environ.get('OPENROUTER_API_KEY', '')
+        if key:
+            detail = detail.replace(key, '[скрыто]')
+        logging.error('Ошибка обработки встречи %s (%s): %s', meeting_id, code, detail)
+        meeting = storage.load(meeting_id)
+        meeting.update(status='error', error={'code': code, 'message': user_message(code), 'detail': detail})
+    finally:
+        Path(path).unlink(missing_ok=True)
+        storage.save(meeting)
+        async with _lock:
+            _busy = False
 
 
 @app.post('/upload')
-async def upload(file: UploadFile = File(...)):
+async def upload(request: Request, file: UploadFile = File(...)):
     global _busy
-    if Path(file.filename or '').suffix.lower() not in {'.mp4', '.webm'}:
-        raise HTTPException(400, 'Выберите видео MP4 или WebM.')
+    filename = Path(file.filename or '').name
+    if Path(filename).suffix.lower() not in {'.mp4', '.webm'}:
+        raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
+    max_bytes = int(float(os.environ.get('MAX_UPLOAD_MB', '100')) * 1024 * 1024)
+    content_length = int(request.headers.get('content-length') or 0)
+    if content_length and content_length > max_bytes + 1024 * 1024:
+        raise HTTPException(413, {'code': 'too_large', 'message': user_message('too_large')})
     async with _lock:
         if _busy:
             raise HTTPException(409, 'Дождитесь завершения текущей обработки.')
         _busy = True
     meeting = None
+    path = None
     try:
-        meeting = storage.create_meeting(file.filename)
-        with tempfile.TemporaryDirectory(prefix='meeting-upload-') as temp:
-            path = Path(temp) / Path(file.filename).name
-            with path.open('wb') as out:
-                while data := await file.read(1024 * 1024):
-                    out.write(data)
-            result = await asyncio.to_thread(process_video, path)
-        meeting.update(result, status='done')
-    except Exception as exc:
-        if meeting is None:
-            meeting = storage.create_meeting(file.filename)
-        meeting.update(status='error', error={'code': getattr(exc, 'code', 'processing_error'), 'message': str(exc), 'detail': str(exc)})
-    finally:
-        if meeting is not None:
-            storage.save(meeting)
-        _busy = False
-    return meeting
+        temp = tmp_dir()
+        path = temp / f'upload-{os.urandom(8).hex()}{Path(filename).suffix.lower()}'
+        digest = hashlib.sha256()
+        size = 0
+        with path.open('wb') as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > max_bytes:
+                    raise HTTPException(413, {'code': 'too_large', 'message': user_message('too_large')})
+                digest.update(chunk)
+                out.write(chunk)
+        prior = storage.find_by_sha256(digest.hexdigest())
+        if prior:
+            path.unlink(missing_ok=True)
+            path = None
+            raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта видеозапись уже загружалась.',
+                                      'meeting': storage.public_meeting(prior)})
+        meeting = storage.create_meeting(filename)
+        meeting['file_sha256'] = digest.hexdigest()
+        meeting['file_size'] = size
+        storage.save(meeting)
+        asyncio.create_task(_process_meeting(meeting['id'], path))
+        path = None  # now owned by the background task
+        return storage.public_meeting(meeting)
+    except HTTPException:
+        if path:
+            path.unlink(missing_ok=True)
+        async with _lock:
+            _busy = False
+        raise
+    except Exception:
+        if path:
+            path.unlink(missing_ok=True)
+        async with _lock:
+            _busy = False
+        raise

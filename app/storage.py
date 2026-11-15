@@ -63,6 +63,33 @@ def list_meetings():
     return sorted(meetings, key=lambda m: m['created_at'], reverse=True)
 
 
+def public_meeting(meeting):
+    """Compact list card; transcript and internal error details stay private."""
+    transcript = meeting.get('transcript') or {}
+    summary = meeting.get('summary') or {}
+    stt_cost = ((transcript.get('usage') or {}).get('cost'))
+    summary_cost = ((summary.get('usage') or {}).get('cost'))
+    cost = None if stt_cost is None and summary_cost is None else (stt_cost or 0) + (summary_cost or 0)
+    speakers = transcript.get('speakers') or []
+    error = meeting.get('error')
+    return {
+        'id': meeting.get('id'), 'file_name': meeting.get('file_name'),
+        'created_at': meeting.get('created_at'), 'status': meeting.get('status'),
+        'error': ({'code': error.get('code'), 'message': error.get('message')}
+                  if isinstance(error, dict) else None),
+        'summary': summary, 'speakers': speakers,
+        'speaker_labels': meeting.get('speaker_labels') or {},
+        'cost_usd': cost,
+    }
+
+
+def find_by_sha256(digest):
+    for meeting in list_meetings():
+        if meeting.get('file_sha256') == digest:
+            return meeting
+    return None
+
+
 def recover_interrupted():
     recovered = 0
     for meeting in list_meetings():
@@ -77,5 +104,46 @@ def recover_interrupted():
 def rename_speakers(id, labels):
     meeting = load(id)
     meeting['speaker_labels'].update(labels)
+    save(meeting)
+    return meeting
+
+
+def update_speakers(id, labels=None, merges=None):
+    meeting = load(id)
+    transcript = meeting.get('transcript') or {}
+    speakers = set(transcript.get('speakers') or [])
+    labels = labels or {}
+    merges = merges or []
+    mapping = {}
+    for pair in merges:
+        source, target = pair
+        if source == target or source not in speakers or target not in speakers:
+            raise ValueError('invalid speaker merge')
+        mapping[source] = target
+    for source, target in mapping.items():
+        source_name = labels.get(str(source), (meeting.get('speaker_labels') or {}).get(str(source)))
+        target_name = labels.get(str(target), (meeting.get('speaker_labels') or {}).get(str(target)))
+        if source_name and not target_name:
+            labels[str(target)] = source_name
+    for item in transcript.get('utterances') or []:
+        speaker = item.get('speaker')
+        seen = set()
+        while speaker in mapping:
+            if speaker in seen:
+                raise ValueError('cyclic speaker merge')
+            seen.add(speaker)
+            speaker = mapping[speaker]
+        item['speaker'] = speaker
+    speakers = sorted({u['speaker'] for u in transcript.get('utterances', [])
+                       if u.get('speaker') is not None})
+    old_labels = meeting.get('speaker_labels') or {}
+    new_labels = {}
+    for speaker in speakers:
+        label = labels.get(str(speaker), old_labels.get(str(speaker)))
+        if label is not None:
+            new_labels[str(speaker)] = label
+    meeting['speaker_labels'] = new_labels
+    transcript['speakers'] = speakers
+    meeting['transcript'] = transcript
     save(meeting)
     return meeting
