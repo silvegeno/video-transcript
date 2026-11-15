@@ -85,7 +85,7 @@ def public_meeting(meeting):
 
 def find_by_sha256(digest):
     for meeting in list_meetings():
-        if meeting.get('file_sha256') == digest:
+        if meeting.get('status') == 'done' and meeting.get('file_sha256') == digest:
             return meeting
     return None
 
