@@ -80,8 +80,12 @@ docs/
 - Репозиторий: https://github.com/silvegeno/video-transcript (private), 23+ коммита, remote `origin` по SSH.
 - VPS 109.66.243.108: код в `/opt/my_projects/video-transcript` (клон по деплой-ключу `id_github_video_transcript` и алиасу `github-video-transcript`), контейнер `video-transcript-web-1` на `127.0.0.1:8130` — `Up (healthy)`, `/health` = `{"status":"ok"}`.
 - Ключ OpenRouter в `.env` на сервере приходит из `/opt/secrets/portfolio.env` рендером; в `/opt/secrets/projects.conf` добавлена строка проекта, в `apply.sh` — `recreate` и health-URL 8130. Правки сделаны с бэкапами `*.bak-<дата>`.
-- Не сделано: проект не добавлен в `/opt/demo-gate/projects.json`, блок Caddy не сгенерирован, демо-токен не выдан. Домен `video-transcript.praktik-ai.ru` уже указывает на сервер.
-- В `data/meetings` на сервере пока пусто; локально 13 встреч (в Git не попадают).
+- Подключение к шлюзу, блок Caddy и выдача токенов — сделано 2026-11-15 (ниже). Домен `video-transcript.praktik-ai.ru` указывает на сервер.
+- 2026-11-15, позже: всё перечисленное сделано. Лендинг лежит в `landing/` репозитория и выложен в `/opt/my_projects/video-transcript/landing`; реестр `demo-gate` содержит запись `video-transcript` с `upstream 127.0.0.1:8130`, счётчиком `meetings` и тирами (клиент — **1 запись на 24 часа**, друг — 20, владелец — без лимита). Пробного режима нет: доступ только по токену из заявки.
+- 2026-11-15: лендинг — отдельная страница услуги (не демо): первый экран с макетом конспекта, разделы «что получается на выходе», установка, блок заявки `#access`. Кнопки «Запросить доступ» в шапке, на первом экране и в финальном блоке ведут на форму, которая отправляет `POST https://praktik-ai.ru/api/request` с `project: video-transcript` и показывает ссылку бота. «Написать в Telegram» осталось только в блоке установки.
+- 2026-11-15: демо-проверка живьём — токен клиента, `?k=` → cookie, `/workspace.html` 200, аноним 401; загрузка `samples/monologue.mp4` через шлюз → `done`, 8 реплик, все четыре блока конспекта, счётчик `meetings 1/1`. Лимит размера в контейнере `MAX_UPLOAD_MB=100`, локально переменная не задана — ограничения нет.
+- 2026-11-15: каталог `/opt/my_projects/video-transcript` добавлен в `portfolio_backup.py` (исключения `data`, `.venv`, `__pycache__`); маски лендинга в `yadisk-sync.py` покрывают `landing/`, `landing/assets/landing/` и `landing/privacy/`.
+- `data/meetings` на сервере: одна тестовая встреча от проверки; локально 13 (в Git не попадают).
 
 ## Уточнения заказчика
 
