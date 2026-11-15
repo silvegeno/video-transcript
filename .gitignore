@@ -9,3 +9,4 @@ logs/
 *.log
 make_sample.log
 .pytest_cache/
+backups/

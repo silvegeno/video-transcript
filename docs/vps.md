@@ -151,7 +151,9 @@ curl -fsS http://127.0.0.1:8130/health
 
 ## Эксплуатация
 
-- Обновление: `git pull --ff-only`, затем `docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build`.
+- Обновление: если владелец подключил Git remote — `git pull --ff-only`, затем
+  `docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build`. Пока remote
+  не подключён — повторите передачу архива из §1 (распаковать поверх каталога) и пересоберите.
 - Бэкап перед обновлением: `bash deploy/backup.sh`.
 - Данные: именованный том `video_transcript_data`; JSON лежат в `/data/meetings`.
 - Приложение не содержит собственной авторизации. Не публикуйте `8130` на внешнем интерфейсе и проверяйте домен только через общий `demo-gate`.
