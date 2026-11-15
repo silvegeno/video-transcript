@@ -9,6 +9,8 @@ services:
     environment:
       HTTP_PROXY: ""
       HTTPS_PROXY: ""
+      # На сервере лимит размера включён всегда: без него любой может залить гигабайты.
+      MAX_UPLOAD_MB: "${MAX_UPLOAD_MB:-100}"
 
 volumes:
   video_transcript_data:

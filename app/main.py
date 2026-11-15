@@ -92,9 +92,19 @@ def meetings():
     return [storage.public_meeting(m) for m in storage.list_meetings()]
 
 
+def max_upload_bytes():
+    """0 или пусто — без ограничения размера (локальный режим)."""
+    try:
+        limit = float(os.environ.get('MAX_UPLOAD_MB') or 0)
+    except ValueError:
+        limit = 0
+    return int(limit * 1024 * 1024) if limit > 0 else None
+
+
 @app.get('/api/config')
 def public_config():
-    return {'max_upload_mb': float(os.environ.get('MAX_UPLOAD_MB', '100'))}
+    limit = max_upload_bytes()
+    return {'max_upload_mb': 0 if limit is None else round(limit / 1024 / 1024, 1)}
 
 
 @app.get('/api/meetings/{meeting_id}')
@@ -165,9 +175,9 @@ async def upload(request: Request, file: UploadFile = File(...)):
     filename = Path(file.filename or '').name
     if Path(filename).suffix.lower() not in {'.mp4', '.webm'}:
         raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
-    max_bytes = int(float(os.environ.get('MAX_UPLOAD_MB', '100')) * 1024 * 1024)
+    max_bytes = max_upload_bytes()
     content_length = int(request.headers.get('content-length') or 0)
-    if content_length and content_length > max_bytes + 1024 * 1024:
+    if max_bytes and content_length and content_length > max_bytes + 1024 * 1024:
         raise HTTPException(413, {'code': 'too_large', 'message': user_message('too_large')})
     async with _lock:
         if _busy:
@@ -183,7 +193,7 @@ async def upload(request: Request, file: UploadFile = File(...)):
         with path.open('wb') as out:
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
-                if size > max_bytes:
+                if max_bytes and size > max_bytes:
                     raise HTTPException(413, {'code': 'too_large', 'message': user_message('too_large')})
                 digest.update(chunk)
                 out.write(chunk)

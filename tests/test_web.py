@@ -119,3 +119,21 @@ def test_list_size_for_one_hundred_cards(app_env):
             assert len(response.content) < 200 * 1024
             assert all('transcript' not in item for item in response.json())
     asyncio.run(scenario())
+
+
+def test_no_size_limit_without_max_upload_mb(app_env, monkeypatch):
+    monkeypatch.delenv('MAX_UPLOAD_MB', raising=False)
+    monkeypatch.setattr(main, 'process_video', lambda path: {
+        'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': 0}},
+        'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}},
+    })
+
+    async def scenario():
+        async with await make_client() as client:
+            assert (await client.get('/api/config')).json()['max_upload_mb'] == 0
+            response = await client.post(
+                '/upload', files={'file': ('big.mp4', b'x' * (2 * 1024 * 1024), 'video/mp4')})
+            assert response.status_code == 200
+            assert response.json()['status'] == 'processing'
+
+    asyncio.run(scenario())

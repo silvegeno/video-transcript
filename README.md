@@ -14,7 +14,7 @@ docker compose ps
 
 Откройте <http://127.0.0.1:8767/>. Рабочая страница находится по адресу <http://127.0.0.1:8767/workspace.html>.
 
-В `.env` можно настроить модели `STT_MODEL`, `STT_FALLBACK_MODEL`, `SUMMARY_MODEL`, размер `MAX_UPLOAD_MB` (по умолчанию 100), длительность и порт. Если OpenRouter доступен только через прокси хоста в Docker Desktop, задайте `HTTP_PROXY` и `HTTPS_PROXY` с адресом `http://host.docker.internal:10809`.
+В `.env` можно настроить модели `STT_MODEL`, `STT_FALLBACK_MODEL`, `SUMMARY_MODEL`, длительность и порт. Размер принимаемого файла локально не ограничен; `MAX_UPLOAD_MB` включает лимит в мегабайтах (на сервере он задан в `docker-compose.vps.yml`, по умолчанию 100, и переопределяется переменной в `.env`). Если OpenRouter доступен только через прокси хоста в Docker Desktop, задайте `HTTP_PROXY` и `HTTPS_PROXY` с адресом `http://host.docker.internal:10809`.
 
 Остановка: `docker compose down`. Данные остаются в `./data`.
 
