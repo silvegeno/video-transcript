@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from app import storage
 from app.processing import process_video
-from app.stt import STTError
+from app.stt import BAD_FILE_MESSAGE, STTError
 
 app = FastAPI(title='Конспект встреч')
 if not os.environ.get('OPENROUTER_API_KEY'):
@@ -22,8 +22,14 @@ _busy = False
 _lock = asyncio.Lock()
 _tasks = set()
 
+# Форматы приёма: видео и аудио. Проверка по расширению — грубая защита,
+# настоящая проверка потоков идёт в ffprobe (app/stt.py: probe_media).
+VIDEO_SUFFIXES = {'.mp4', '.webm'}
+AUDIO_SUFFIXES = {'.m4a', '.mp3', '.wav', '.ogg', '.oga', '.opus', '.aac', '.flac', '.wma'}
+ALLOWED_SUFFIXES = VIDEO_SUFFIXES | AUDIO_SUFFIXES
+
 ERROR_MESSAGES = {
-    'bad_file': 'Файл повреждён или это не видео MP4/WebM. Выберите другой файл.',
+    'bad_file': BAD_FILE_MESSAGE,
     'no_audio': 'В этой записи нет звуковой дорожки — распознавать нечего.',
     'too_large': 'Файл больше установленного лимита. Загрузите запись короче или сожмите её.',
     'too_long': 'Запись длиннее 2 часов. Обработка такой длительности не поддерживается.',
@@ -173,7 +179,7 @@ async def _process_meeting(meeting_id, path):
 async def upload(request: Request, file: UploadFile = File(...)):
     global _busy
     filename = Path(file.filename or '').name
-    if Path(filename).suffix.lower() not in {'.mp4', '.webm'}:
+    if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
         raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
     max_bytes = max_upload_bytes()
     content_length = int(request.headers.get('content-length') or 0)
@@ -201,7 +207,7 @@ async def upload(request: Request, file: UploadFile = File(...)):
         if prior:
             path.unlink(missing_ok=True)
             path = None
-            raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта видеозапись уже загружалась.',
+            raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
                                       'meeting': storage.public_meeting(prior)})
         meeting = storage.create_meeting(filename)
         meeting['file_sha256'] = digest.hexdigest()

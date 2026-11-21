@@ -17,7 +17,12 @@ class STTError(Exception):
         self.status = status
 
 
-def probe_video(path):
+BAD_FILE_MESSAGE = ('Файл повреждён или формат не поддерживается. '
+                    'Нужна запись MP4/WebM или аудио M4A, MP3, WAV, OGG.')
+
+
+def probe_media(path):
+    """ffprobe: аудиопоток обязателен, видеопоток не нужен — принимаем и видео, и аудио."""
     try:
         result = subprocess.run(
             ['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(path)],
@@ -26,16 +31,15 @@ def probe_video(path):
         info = json.loads(result.stdout)
         streams = info.get('streams', [])
         fmt = info['format']
-        if not any(s.get('codec_type') == 'video' for s in streams):
-            raise ValueError('no video stream')
         duration = float(fmt['duration'])
         if duration <= 0:
             raise ValueError('invalid duration')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
-        raise STTError('bad_file', 'Файл повреждён или это не видео MP4/WebM. Выберите другой файл.') from exc
+        raise STTError('bad_file', BAD_FILE_MESSAGE) from exc
     if not any(s.get('codec_type') == 'audio' for s in streams):
         raise STTError('no_audio', 'В этой записи нет звуковой дорожки — распознавать нечего.')
-    return {'format_name': fmt.get('format_name', ''), 'duration': duration, 'has_audio': True}
+    return {'format_name': fmt.get('format_name', ''), 'duration': duration, 'has_audio': True,
+            'has_video': any(s.get('codec_type') == 'video' for s in streams)}
 
 
 def extract_audio(video_path, out_path):
@@ -138,8 +142,8 @@ def merge_chunk_words(chunks):
 
 
 def transcribe(video_path, *, workdir=None):
-    video = probe_video(video_path)
-    if video['duration'] > float(os.environ.get('MAX_DURATION_SEC', '7200')):
+    media = probe_media(video_path)
+    if media['duration'] > float(os.environ.get('MAX_DURATION_SEC', '7200')):
         raise STTError('too_long', 'Запись длиннее 2 часов. Обработка такой длительности не поддерживается.')
     model = os.environ.get('STT_MODEL', 'elevenlabs/scribe-v2')
     fallback = os.environ.get('STT_FALLBACK_MODEL', 'google/gemini-3.5-transcribe')
@@ -149,7 +153,7 @@ def transcribe(video_path, *, workdir=None):
         seconds = int(os.environ.get('CHUNK_SECONDS', '1200'))
         if seconds <= 0:
             raise ValueError('CHUNK_SECONDS must be positive')
-        parts = [(audio, 0.0)] if video['duration'] <= seconds else split_audio(audio, seconds, tmp)
+        parts = [(audio, 0.0)] if media['duration'] <= seconds else split_audio(audio, seconds, tmp)
         if any(p.stat().st_size > 25_000_000 for p, _ in parts):
             parts = split_audio(audio, max(1, seconds // 2), tmp)
             if any(p.stat().st_size > 25_000_000 for p, _ in parts):
@@ -190,4 +194,4 @@ def transcribe(video_path, *, workdir=None):
             'model_used': model if all(c['model'] == model for c in metadata) else fallback,
             'usage': {'cost': sum(c['cost'] or 0 for c in metadata),
                       'seconds': sum(c['seconds'] or 0 for c in metadata), 'chunks': len(metadata)},
-            'chunks': metadata, 'audio_duration': video['duration']}
+            'chunks': metadata, 'audio_duration': media['duration']}

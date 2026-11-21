@@ -137,3 +137,29 @@ def test_no_size_limit_without_max_upload_mb(app_env, monkeypatch):
             assert response.json()['status'] == 'processing'
 
     asyncio.run(scenario())
+
+
+def test_audio_upload_accepted_and_unknown_extension_rejected(app_env, monkeypatch):
+    monkeypatch.setattr(main, 'process_video', lambda path: {
+        'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': 0}},
+        'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}},
+    })
+
+    async def scenario():
+        async with await make_client() as client:
+            rejected = await client.post('/upload', files={'file': ('notes.txt', b'text', 'text/plain')})
+            assert rejected.status_code == 400
+            assert rejected.json()['detail']['code'] == 'bad_file'
+            accepted = await client.post('/upload', files={'file': ('call.m4a', b'audio bytes', 'audio/mp4')})
+            assert accepted.status_code == 200
+            record = accepted.json()
+            assert record['file_name'] == 'call.m4a'
+            assert record['status'] == 'processing'
+            for _ in range(100):
+                detail = await client.get(f"/api/meetings/{record['id']}")
+                if detail.json()['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            assert detail.json()['status'] == 'done'
+
+    asyncio.run(scenario())
