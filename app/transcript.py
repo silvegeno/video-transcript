@@ -55,3 +55,31 @@ def transcript_lines(utterances, labels, *, interval_seconds=120, clean=False):
         lines.append(f'{label}: {text}')
     # pending markers at EOF have no following speech and are intentionally omitted.
     return lines
+
+
+_SERVICE_PHRASES = {
+    'да', 'нет', 'угу', 'ага', 'а', 'а?', 'ну', 'так', 'что', 'что?',
+    'понятно', 'спасибо', 'хорошо', 'ясно', 'конечно', 'прошу прощения',
+    'да да', 'да безусловно', 'прошу',
+}
+_WORD = re.compile(r'\w+', re.UNICODE)
+
+
+def _normalize_service_text(text):
+    return ' '.join(_WORD.findall((text or '').casefold().replace('ё', 'е')))
+
+
+def strip_service_lines(utterances):
+    """Filter whole short service utterances, retaining yes/no answers to questions."""
+    kept = []
+    previous_was_question = False
+    for utterance in utterances:
+        text = utterance.get('text') or ''
+        normalized = _normalize_service_text(text)
+        word_count = len(_WORD.findall(text))
+        is_short_service = word_count <= 3 and normalized in _SERVICE_PHRASES
+        is_answer = normalized in {'да', 'нет'} and previous_was_question
+        if not (is_short_service and not is_answer):
+            kept.append(utterance)
+        previous_was_question = text.rstrip().endswith('?')
+    return kept

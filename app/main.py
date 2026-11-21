@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from app import storage
 from app.processing import process_video
 from app.stt import BAD_FILE_MESSAGE, STTError
-from app.transcript import strip_fillers, transcript_lines
+from app.transcript import strip_fillers, strip_service_lines, transcript_lines
 
 app = FastAPI(title='Конспект встреч')
 if not os.environ.get('OPENROUTER_API_KEY'):
@@ -129,6 +129,10 @@ def meeting_detail(meeting_id: str):
                                                          interval_seconds=interval, clean=True)
             transcript['fillers_removed'] = sum(strip_fillers(u.get('text') or '')[1]
                                                 for u in transcript['utterances'])
+            service_clean = strip_service_lines(transcript['utterances'])
+            transcript['lines_service_clean'] = transcript_lines(service_clean, labels,
+                                                                 interval_seconds=interval, clean=True)
+            transcript['service_lines_removed'] = len(transcript['utterances']) - len(service_clean)
         return meeting
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, 'Встреча не найдена.')
