@@ -54,10 +54,17 @@ def test_detail_adds_views_without_mutating_stored_transcript(monkeypatch):
     assert 'lines' not in saved['transcript']
 
 
-def test_old_detail_keeps_legacy_payload(monkeypatch):
+def test_old_meeting_gets_views_without_touching_saved_json(monkeypatch):
+    """Встречи, обработанные до этапа 5, тоже получают тайм-коды и чистку."""
     monkeypatch.setenv('OPENROUTER_API_KEY', 'offline-test-only')
     from app import main
-    saved = {'transcript': {'utterances': [{'speaker': 0, 'start': 0, 'end': 1, 'text': 'э-э'}]}}
+    saved = {'transcript': {'utterances': [{'speaker': 0, 'start': 0, 'end': 1, 'text': 'э-э'},
+                                           {'speaker': 0, 'start': 130, 'end': 132, 'text': 'Слово'}]}}
     monkeypatch.setattr(main.storage, 'load', lambda _: saved)
     response = main.meeting_detail('old')
-    assert 'lines' not in response['transcript']
+    assert response['transcript']['lines'] == ['Спикер 1: э-э', '[00:02:00]', 'Спикер 1: Слово']
+    assert response['transcript']['lines_clean'] == ['[00:02:00]', 'Спикер 1: Слово']
+    assert response['transcript']['fillers_removed'] == 1
+    # сохранённые данные не переписываются: реплика, ставшая пустой, остаётся в JSON
+    assert saved['transcript']['utterances'][0]['text'] == 'э-э'
+    assert 'lines' not in saved['transcript']

@@ -120,8 +120,7 @@ def meeting_detail(meeting_id: str):
     try:
         meeting = copy.deepcopy(storage.load(meeting_id))
         transcript = meeting.get('transcript')
-        if (isinstance(transcript, dict) and isinstance(transcript.get('utterances'), list)
-                and 'speaker_matching' in transcript):
+        if isinstance(transcript, dict) and isinstance(transcript.get('utterances'), list):
             labels = meeting.get('speaker_labels') or {}
             interval = float(os.environ.get('TRANSCRIPT_TIMECODE_SEC', '120'))
             transcript['lines'] = transcript_lines(transcript['utterances'], labels,

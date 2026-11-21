@@ -139,6 +139,28 @@ def test_no_size_limit_without_max_upload_mb(app_env, monkeypatch):
     asyncio.run(scenario())
 
 
+def test_detail_views_available_for_meetings_without_stage5_metadata(app_env):
+    """Тайм-коды и чистка нужны и старым встречам: хватает utterances со start/end."""
+    meeting = storage.create_meeting('old.mp4')
+    meeting.update(status='done', speaker_labels={},
+                   transcript={'speakers': [0], 'utterances': [
+                       {'speaker': 0, 'start': 0.0, 'end': 3.0, 'text': 'Первое, э-э, слово'},
+                       {'speaker': 0, 'start': 125.0, 'end': 128.0, 'text': 'Второе слово'}]})
+    storage.save(meeting)
+
+    async def scenario():
+        async with await make_client() as client:
+            transcript = (await client.get(f"/api/meetings/{meeting['id']}")).json()['transcript']
+            assert transcript['lines'] == ['Спикер 1: Первое, э-э, слово', '[00:02:00]',
+                                           'Спикер 1: Второе слово']
+            assert transcript['lines_clean'] == ['Спикер 1: Первое слово', '[00:02:00]',
+                                                 'Спикер 1: Второе слово']
+            assert transcript['fillers_removed'] == 1
+            assert storage.load(meeting['id'])['transcript']['utterances'][0]['text'] == 'Первое, э-э, слово'
+
+    asyncio.run(scenario())
+
+
 def test_audio_upload_accepted_and_unknown_extension_rejected(app_env, monkeypatch):
     monkeypatch.setattr(main, 'process_video', lambda path: {
         'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': 0}},
