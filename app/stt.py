@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import wave
+
+import numpy as np
 
 import httpx
 
@@ -62,7 +65,8 @@ def request_transcription(audio_path, model, diarize):
                'timestamp_granularities': ['word'], 'diarize': diarize}
     try:
         response = httpx.post('https://openrouter.ai/api/v1/audio/transcriptions', json=payload,
-                              headers={'Authorization': f'Bearer {key}'}, timeout=300.0)
+                              headers={'Authorization': f'Bearer {key}'},
+                              timeout=float(os.environ.get('STT_TIMEOUT_SEC', '300')))
     except httpx.RequestError as exc:
         raise STTError('provider_error', f'Сервис распознавания недоступен: {exc}') from exc
     if response.is_error:
@@ -141,6 +145,111 @@ def merge_chunk_words(chunks):
     return merged, mappings
 
 
+def plan_chunks(size_bytes, duration, *, limit_bytes, chunk_seconds):
+    """Plan one request when payload fits, otherwise proportional bounded chunks."""
+    if size_bytes <= limit_bytes:
+        return [(0.0, float(duration))]
+    if min(size_bytes, duration, limit_bytes, chunk_seconds) <= 0:
+        raise ValueError('sizes, duration, and limits must be positive')
+    target = max(60.0, duration * limit_bytes / size_bytes)
+    target = min(target, float(chunk_seconds))
+    count = math.ceil(duration / target)
+    return [(float(i * target), float(min(target, duration - i * target))) for i in range(count)]
+
+
+def _voice_features(samples, sample_rate=16000):
+    """Return a normalized 13 coefficient MFCC mean and median voiced pitch."""
+    samples = np.asarray(samples, dtype=np.float64)
+    frame, hop = int(.025 * sample_rate), int(.010 * sample_rate)
+    if len(samples) < frame:
+        return None
+    frames = np.stack([samples[i:i + frame] for i in range(0, len(samples) - frame + 1, hop)])
+    frames *= np.hamming(frame)
+    power = np.abs(np.fft.rfft(frames, n=512)) ** 2
+    hz = np.linspace(0, sample_rate / 2, power.shape[1])
+    mel = 2595 * np.log10(1 + hz / 700)
+    points = np.linspace(0, 2595 * np.log10(1 + 8000 / 700), 28)
+    filters = np.zeros((26, len(hz)))
+    for j in range(26):
+        filters[j] = np.maximum(0, np.minimum((mel-points[j])/(points[j+1]-points[j]), (points[j+2]-mel)/(points[j+2]-points[j+1])))
+    logmel = np.log(np.maximum(power @ filters.T, 1e-10))
+    logmel -= logmel.mean(axis=0, keepdims=True)
+    n = np.arange(26)
+    dct = np.cos(np.pi / 26 * (n[None, :] + .5) * np.arange(13)[:, None])
+    mfcc = (logmel @ dct.T).mean(axis=0)
+    pitches = []
+    for segment in frames:
+        segment = segment - segment.mean()
+        corr = np.correlate(segment, segment, mode='full')[frame-1:]
+        lo, hi = int(sample_rate / 350), int(sample_rate / 60)
+        if hi < len(corr) and corr[0] and corr[lo:hi+1].max() / corr[0] >= .3:
+            lag = lo + int(np.argmax(corr[lo:hi+1]))
+            pitches.append(sample_rate / lag)
+    if not pitches:
+        return None
+    return mfcc, float(np.median(pitches))
+
+
+def _voice_distance(a, b):
+    x, y = a[0], b[0]
+    denom = np.linalg.norm(x) * np.linalg.norm(y)
+    cosine = 1.0 if denom == 0 else 1 - float(np.dot(x, y) / denom)
+    pitch = abs(a[1] - b[1]) / max(a[1], b[1])
+    return float(np.clip((np.clip(cosine, 0, 2) / 2 + pitch) / 2, 0, 1))
+
+
+def cluster_speakers(chunks, fingerprints, threshold=.5):
+    """Cluster (chunk index, local speaker) identities without same-chunk merges."""
+    if not fingerprints:
+        return merge_chunk_words(chunks)
+    keys = [(ci, s) for ci, (words, _) in enumerate(chunks)
+            for s in dict.fromkeys(w.get('speaker') for w in words if w.get('speaker') is not None)]
+    clusters = [{key} for key in keys]
+    while True:
+        candidates = []
+        for i in range(len(clusters)):
+            for j in range(i + 1, len(clusters)):
+                if {k[0] for k in clusters[i]} & {k[0] for k in clusters[j]}:
+                    continue
+                ds = [_voice_distance(fingerprints[a], fingerprints[b]) for a in clusters[i] for b in clusters[j] if a in fingerprints and b in fingerprints]
+                if ds and max(ds) <= threshold:
+                    candidates.append((max(ds), min(clusters[i]), min(clusters[j]), i, j))
+        if not candidates:
+            break
+        _, _, _, i, j = min(candidates)
+        clusters[i] |= clusters[j]
+        del clusters[j]
+    clusters.sort(key=lambda c: min(c))
+    mapping = {key: gid for gid, c in enumerate(clusters) for key in c}
+    output, maps = [], []
+    for ci, (words, offset) in enumerate(chunks):
+        m = {s: mapping[(ci, s)] for s in dict.fromkeys(w.get('speaker') for w in words if w.get('speaker') is not None)}
+        output.extend([{**w, 'speaker': m.get(w.get('speaker')), 'start': w['start']+offset, 'end': w['end']+offset} for w in words])
+        maps.append(m)
+    return output, maps
+
+
+def speaker_fingerprints(parts, chunks, workdir):
+    """Extract up to 15 seconds per speaker, then compute numpy voice features."""
+    fingerprints = {}
+    for ci, ((path, _), (words, _)) in enumerate(zip(parts, chunks)):
+        speakers = dict.fromkeys(w.get('speaker') for w in words if w.get('speaker') is not None)
+        for speaker in speakers:
+            intervals = sorted((w for w in words if w.get('speaker') == speaker), key=lambda w: w['end']-w['start'], reverse=True)
+            collected, total = [], 0.0
+            for idx, word in enumerate(intervals):
+                if total >= 15: break
+                dur = min(word['end']-word['start'], 15-total)
+                wavpath = Path(workdir) / f'voice-{ci}-{len(fingerprints)}-{idx}.wav'
+                subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-ss',str(word['start']),'-i',str(path),'-t',str(dur),'-vn','-ac','1','-ar','16000','-f','wav',str(wavpath)],capture_output=True,check=True)
+                with wave.open(str(wavpath), 'rb') as wav:
+                    collected.append(np.frombuffer(wav.readframes(wav.getnframes()), dtype='<i2').astype(np.float64)/32768)
+                total += dur
+            feature = _voice_features(np.concatenate(collected)) if collected else None
+            if feature is not None: fingerprints[(ci, speaker)] = feature
+    return fingerprints
+
+
 def transcribe(video_path, *, workdir=None):
     media = probe_media(video_path)
     if media['duration'] > float(os.environ.get('MAX_DURATION_SEC', '7200')):
@@ -153,18 +262,33 @@ def transcribe(video_path, *, workdir=None):
         seconds = int(os.environ.get('CHUNK_SECONDS', '1200'))
         if seconds <= 0:
             raise ValueError('CHUNK_SECONDS must be positive')
-        parts = [(audio, 0.0)] if media['duration'] <= seconds else split_audio(audio, seconds, tmp)
+        limit_bytes = int(float(os.environ.get('MAX_STT_PAYLOAD_MB', '18')) * 1_000_000)
+        plan = plan_chunks(audio.stat().st_size, media['duration'], limit_bytes=limit_bytes, chunk_seconds=seconds)
+        parts = [(audio, 0.0)] if len(plan) == 1 else []
+        # Ensure proportional plan offsets are respected by splitting each requested interval.
+        if len(plan) > 1:
+            parts = []
+            for index, (offset, span) in enumerate(plan):
+                path = Path(tmp) / f'planned-{index:04d}.ogg'
+                subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-ss',str(offset),'-i',str(audio),'-t',str(span),'-vn','-ac','1','-ar','16000','-c:a','libopus','-b:a','24k','-f','ogg',str(path)],capture_output=True,check=True)
+                parts.append((path, offset))
         if any(p.stat().st_size > 25_000_000 for p, _ in parts):
             parts = split_audio(audio, max(1, seconds // 2), tmp)
             if any(p.stat().st_size > 25_000_000 for p, _ in parts):
                 raise STTError('audio_too_large', 'Аудиозапись слишком велика для распознавания.')
         raw_chunks, metadata, texts = [], [], []
+        single_request = len(parts) == 1
         for index, (part, offset) in enumerate(parts):
             used = model
             chunk_diarized = True
             try:
                 data = request_transcription(part, model, True)
             except STTError as exc:
+                if single_request and exc.code == 'provider_error' and (exc.status is None or exc.status >= 500):
+                    parts = split_audio(audio, seconds, tmp)
+                    raw_chunks, metadata, texts = [], [], []
+                    single_request = False
+                    break
                 if exc.status != 400 and not (exc.status and 500 <= exc.status < 600):
                     raise
                 used = fallback
@@ -179,10 +303,37 @@ def transcribe(video_path, *, workdir=None):
             usage = data.get('usage') or {}
             metadata.append({'index': index, 'offset': offset, 'model': used,
                              'cost': usage.get('cost', 0), 'seconds': usage.get('seconds', 0)})
-        words, mappings = merge_chunk_words(raw_chunks)
+        if not single_request and not metadata:
+            # Retry all chunks after a failed single large request.
+            for index, (part, offset) in enumerate(parts):
+                used, chunk_diarized = model, True
+                try: data = request_transcription(part, model, True)
+                except STTError as exc:
+                    if exc.status != 400 and not (exc.status and 500 <= exc.status < 600): raise
+                    used, chunk_diarized = fallback, False
+                    data = request_transcription(part, fallback, False)
+                chunk_words = data.get('words') or []
+                if not chunk_diarized: chunk_words = [{**w, 'speaker': None} for w in chunk_words]; diarized = False
+                texts.append(data.get('text', '')); raw_chunks.append((chunk_words, offset))
+                usage=data.get('usage') or {}; metadata.append({'index':index,'offset':offset,'model':used,'cost':usage.get('cost',0),'seconds':usage.get('seconds',0)})
+        matching = 'single_request' if len(raw_chunks) == 1 else 'boundary'
+        if len(raw_chunks) > 1:
+            try:
+                fingerprints = speaker_fingerprints(parts, raw_chunks, tmp)
+                expected = {(ci, w.get('speaker')) for ci, (ws, _) in enumerate(raw_chunks)
+                            for w in ws if w.get('speaker') is not None}
+                if fingerprints and expected <= fingerprints.keys():
+                    words, mappings = cluster_speakers(raw_chunks, fingerprints, float(os.environ.get('SPEAKER_MATCH_THRESHOLD', '.5')))
+                    matching = 'voice'
+                else: words, mappings = merge_chunk_words(raw_chunks)
+            except (OSError, subprocess.SubprocessError, ValueError, wave.Error):
+                words, mappings = merge_chunk_words(raw_chunks)
+        else:
+            words, mappings = merge_chunk_words(raw_chunks)
         for item, mapping in zip(metadata, mappings):
             item['speakers_local'] = list(mapping.keys())
             item['speakers_global'] = list(mapping.values())
+            item['speaker_matching'] = matching
     utterances = build_utterances(words)
     if not utterances:
         raise STTError('no_speech', 'Речь в записи не распознана: возможно, звук слишком тихий или отсутствует. Попробуйте другую запись.')
@@ -194,4 +345,4 @@ def transcribe(video_path, *, workdir=None):
             'model_used': model if all(c['model'] == model for c in metadata) else fallback,
             'usage': {'cost': sum(c['cost'] or 0 for c in metadata),
                       'seconds': sum(c['seconds'] or 0 for c in metadata), 'chunks': len(metadata)},
-            'chunks': metadata, 'audio_duration': media['duration']}
+            'chunks': metadata, 'audio_duration': media['duration'], 'speaker_matching': matching}

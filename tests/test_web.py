@@ -161,5 +161,7 @@ def test_audio_upload_accepted_and_unknown_extension_rejected(app_env, monkeypat
                     break
                 await asyncio.sleep(.01)
             assert detail.json()['status'] == 'done'
+            mp3 = await client.post('/upload', files={'file': ('call.mp3', b'audio bytes', 'audio/mpeg')})
+            assert mp3.status_code == 200
 
     asyncio.run(scenario())
