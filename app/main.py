@@ -1,5 +1,6 @@
 """HTTP API and static pages for meeting transcription."""
 import asyncio
+import copy
 import hashlib
 import logging
 import os
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from app import storage
 from app.processing import process_video
 from app.stt import BAD_FILE_MESSAGE, STTError
+from app.transcript import strip_fillers, transcript_lines
 
 app = FastAPI(title='Конспект встреч')
 if not os.environ.get('OPENROUTER_API_KEY'):
@@ -116,7 +118,19 @@ def public_config():
 @app.get('/api/meetings/{meeting_id}')
 def meeting_detail(meeting_id: str):
     try:
-        return storage.load(meeting_id)
+        meeting = copy.deepcopy(storage.load(meeting_id))
+        transcript = meeting.get('transcript')
+        if (isinstance(transcript, dict) and isinstance(transcript.get('utterances'), list)
+                and 'speaker_matching' in transcript):
+            labels = meeting.get('speaker_labels') or {}
+            interval = float(os.environ.get('TRANSCRIPT_TIMECODE_SEC', '120'))
+            transcript['lines'] = transcript_lines(transcript['utterances'], labels,
+                                                   interval_seconds=interval, clean=False)
+            transcript['lines_clean'] = transcript_lines(transcript['utterances'], labels,
+                                                         interval_seconds=interval, clean=True)
+            transcript['fillers_removed'] = sum(strip_fillers(u.get('text') or '')[1]
+                                                for u in transcript['utterances'])
+        return meeting
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, 'Встреча не найдена.')
 
