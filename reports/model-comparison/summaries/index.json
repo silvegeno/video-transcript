@@ -2,67 +2,31 @@
   {
     "input": "monologue",
     "model": "google/gemini-3.1-flash-lite",
-    "cost": 0.00036375,
-    "attempts": 1,
-    "decision_n": 0,
-    "task_n": 0,
-    "question_n": 1,
-    "dropped_n": 0,
-    "file": "reports\\model-comparison\\summaries\\monologue-gemini-3.1-flash-lite.json"
+    "error": "\u0421\u0435\u0440\u0432\u0438\u0441 \u043a\u043e\u043d\u0441\u043f\u0435\u043a\u0442\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d: [Errno 11001] getaddrinfo failed"
   },
   {
     "input": "monologue",
     "model": "deepseek/deepseek-v3.2",
-    "cost": 0.000109648,
-    "attempts": 1,
-    "decision_n": 0,
-    "task_n": 0,
-    "question_n": 0,
-    "dropped_n": 0,
-    "file": "reports\\model-comparison\\summaries\\monologue-deepseek-v3.2.json"
+    "error": "\u0421\u0435\u0440\u0432\u0438\u0441 \u043a\u043e\u043d\u0441\u043f\u0435\u043a\u0442\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d: [Errno 11001] getaddrinfo failed"
   },
   {
     "input": "dialog",
     "model": "google/gemini-3.1-flash-lite",
-    "cost": 0.0009305,
-    "attempts": 1,
-    "decision_n": 3,
-    "task_n": 4,
-    "question_n": 1,
-    "dropped_n": 2,
-    "file": "reports\\model-comparison\\summaries\\dialog-gemini-3.1-flash-lite.json"
+    "error": "\u0421\u0435\u0440\u0432\u0438\u0441 \u043a\u043e\u043d\u0441\u043f\u0435\u043a\u0442\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d: [Errno 11001] getaddrinfo failed"
   },
   {
     "input": "dialog",
     "model": "deepseek/deepseek-v3.2",
-    "cost": 0.00031882,
-    "attempts": 1,
-    "decision_n": 3,
-    "task_n": 4,
-    "question_n": 1,
-    "dropped_n": 0,
-    "file": "reports\\model-comparison\\summaries\\dialog-deepseek-v3.2.json"
+    "error": "\u0421\u0435\u0440\u0432\u0438\u0441 \u043a\u043e\u043d\u0441\u043f\u0435\u043a\u0442\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d: [Errno 11001] getaddrinfo failed"
   },
   {
     "input": "lecture_187",
     "model": "google/gemini-3.1-flash-lite",
-    "cost": 0.001632,
-    "attempts": 1,
-    "decision_n": 1,
-    "task_n": 2,
-    "question_n": 0,
-    "dropped_n": 0,
-    "file": "reports\\model-comparison\\summaries\\lecture_187-gemini-3.1-flash-lite.json"
+    "error": "\u0421\u0435\u0440\u0432\u0438\u0441 \u043a\u043e\u043d\u0441\u043f\u0435\u043a\u0442\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d: [Errno 11001] getaddrinfo failed"
   },
   {
     "input": "lecture_187",
     "model": "deepseek/deepseek-v3.2",
-    "cost": 0.000275688,
-    "attempts": 1,
-    "decision_n": 0,
-    "task_n": 0,
-    "question_n": 0,
-    "dropped_n": 0,
-    "file": "reports\\model-comparison\\summaries\\lecture_187-deepseek-v3.2.json"
+    "error": "\u0421\u0435\u0440\u0432\u0438\u0441 \u043a\u043e\u043d\u0441\u043f\u0435\u043a\u0442\u0430 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u0435\u043d: [Errno 11001] getaddrinfo failed"
   }
 ]
