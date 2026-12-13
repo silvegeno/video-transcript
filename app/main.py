@@ -34,7 +34,8 @@ _tasks = set()
 VIDEO_SUFFIXES = {'.mp4', '.webm'}
 AUDIO_SUFFIXES = {'.m4a', '.mp3', '.wav', '.ogg', '.oga', '.opus', '.aac', '.flac', '.wma'}
 ALLOWED_SUFFIXES = VIDEO_SUFFIXES | AUDIO_SUFFIXES
-ENGINES = {'openrouter': 'OpenRouter (Scribe)', 'polza': 'polza.ai (GigaAM)', 'local': 'Локально (Whisper)'}
+ENGINES = {'openrouter': 'OpenRouter (Scribe)', 'polza': 'polza.ai (GigaAM)',
+           'local': 'Локально (Whisper, без спикеров)'}
 RECORDING_TYPES = {'dialog': 'Разговор', 'lecture': 'Лекция (один голос)'}
 
 

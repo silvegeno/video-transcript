@@ -43,11 +43,17 @@ docker compose ps
 |---|---|---|
 | `openrouter` | `elevenlabs/scribe-v2` (диалог), она же или `google/gemini-3.5-transcribe` для лекции | по умолчанию: единственная проверенная модель с диаризацией |
 | `polza` | `ai-sage/gigaam-v3-diarize` (диалог), `ai-sage/gigaam-v3` (лекция) | дешевле на русском, метки говорящих приходят маркерами `[S0]` внутри текста; проверено на VPS 13.12.2026 |
-| `local` | faster-whisper (`WHISPER_MODEL_PATH`, например `large-v3`) | запись не уходит в облако; стоимость $0, но нужен GPU |
+| `local` | faster-whisper (`WHISPER_MODEL_PATH`, у нас `models/faster-whisper-medium`) | запись не уходит в облако; стоимость $0, нужен GPU; говорящих не различает |
 
 Особенность polza.ai, найденная на живых вызовах: маркеры говорящих лежат внутри поля `text` (`[S0] … [S1] …`), а не в `segments`, поэтому приложение разбирает их само и режет сегмент по границе смены голоса. Поле `temperature` сервис в multipart не принимает — мы его и не отправляем.
 
-Локальный движок включается только при сборке: `INSTALL_LOCAL_STT=1 docker compose build` (в `run.cmd local`) и `WHISPER_MODELS_DIR` с каталогом модели CTranslate2. Без этого `/api/config` не показывает движок `local`, и он недоступен ни в интерфейсе, ни в API загрузки. На сервере без GPU локальный движок не собирается.
+Локальный движок включается только при сборке: `INSTALL_LOCAL_STT=1 docker compose build` (в `run.cmd local`) и `WHISPER_MODELS_DIR` с каталогом модели CTranslate2. Модель кладётся в `models/`, каталог смонтирован в контейнер как `/models`:
+
+```
+.venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-medium', local_dir='models/faster-whisper-medium')"
+```
+
+и в `.env` — `INSTALL_LOCAL_STT=1`, `WHISPER_MODEL_PATH=/models/faster-whisper-medium`, `WHISPER_DEVICE=cuda`, `WHISPER_COMPUTE_TYPE=float16`. В образе `LD_LIBRARY_PATH` указывает на `site-packages/nvidia/*/lib`, иначе ctranslate2 не находит `libcublas.so.12`. Без этого `/api/config` не показывает движок `local`, и он недоступен ни в интерфейсе, ни в API загрузки. На сервере без GPU локальный движок не собирается.
 
 ## Тип записи
 
