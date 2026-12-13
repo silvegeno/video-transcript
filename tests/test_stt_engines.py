@@ -57,6 +57,39 @@ def test_polza_segments_become_words_and_lecture_drops_speakers():
     assert [w['speaker'] for w in lecture] == [None, None]
 
 
+def test_polza_speaker_markers_in_text():
+    """Живой ответ polza: спикеры только маркерами [S0] в text, segments без поля speaker."""
+    payload = {
+        'text': '[S0] Привет. Давай обсудим запуск сайта. [S1] Привет. Структура устраивает. [S0] Согласна, нужен блок с ценами.',
+        'segments': [
+            {'start': 0.0, 'end': 5.0, 'text': 'Привет. Давай обсудим запуск сайта.'},
+            {'start': 6.0, 'end': 10.0, 'text': 'Привет. Структура устраивает.'},
+            {'start': 12.0, 'end': 18.0, 'text': 'Согласна, нужен блок с ценами.'},
+        ]}
+    words = stt.polza_words(payload, True)
+    assert [w['speaker'] for w in words] == [0, 1, 0]
+    assert '[S0]' not in ' '.join(w['word'] for w in words)
+    assert words[1]['start'] == 6.0 and words[2]['end'] == 18.0
+
+
+def test_polza_segment_split_when_speaker_changes_inside():
+    payload = {
+        'text': '[S0] Первая фраза. [S1] Вторая фраза.',
+        'segments': [{'start': 0.0, 'end': 10.0,
+                      'text': 'Первая фраза. Вторая фраза.'}]}
+    words = stt.polza_words(payload, True)
+    assert [w['speaker'] for w in words] == [0, 1]
+    assert words[0]['word'] == 'Первая фраза.' and words[1]['word'] == 'Вторая фраза.'
+    assert words[0]['end'] < words[1]['start'] + 0.01
+
+
+def test_polza_lecture_ignores_markers():
+    payload = {'text': '[S0] Одна реплика.', 'segments': [{'start': 0, 'end': 1, 'text': 'Одна реплика.'}]}
+    words = stt.polza_words(payload, False)
+    assert [w['speaker'] for w in words] == [None]
+    assert words[0]['word'] == 'Одна реплика.'
+
+
 def test_model_choice_depends_on_recording_type(monkeypatch):
     monkeypatch.setenv('STT_MODEL', 'elevenlabs/scribe-v2')
     monkeypatch.setenv('POLZA_STT_MODEL', 'ai-sage/gigaam-v3-diarize')

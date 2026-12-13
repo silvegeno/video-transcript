@@ -3,6 +3,7 @@ import base64
 import json
 import math
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -290,8 +291,85 @@ def polza_request_transcription(path, model, diarize):
         raise STTError('provider_error', 'polza.ai вернул некорректный JSON.') from exc
 
 
+_SPEAKER_MARK = re.compile(r'\[S(\d+)\]')
+
+
+def _norm_map(text):
+    """Нормализованный текст (пробелы схлопнуты) для поиска фрагментов."""
+    out, prev_space = [], False
+    for ch in text or '':
+        if ch.isspace():
+            if not prev_space and out:
+                out.append(' ')
+            prev_space = True
+        else:
+            out.append(ch)
+            prev_space = False
+    return ''.join(out).strip()
+
+
+def polza_segments_with_speakers(data):
+    """polza.ai кладёт спикеров маркерами [S0] в text, а не в segments.
+
+    Возвращает куски реплик со спикерами или None, если маркеров нет.
+    """
+    segments = [s for s in (data.get('segments') or []) if (s.get('text') or '').strip()]
+    text = data.get('text') or ''
+    marks = list(_SPEAKER_MARK.finditer(text))
+    if not marks or not segments:
+        return None
+    norm_chars, owners = [], []
+    for i, mark in enumerate(marks):
+        start = mark.end()
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        chunk = _norm_map(text[start:end])
+        if not chunk:
+            continue
+        if norm_chars:
+            norm_chars.append(' ')
+            owners.append(int(mark.group(1)))
+        speaker = int(mark.group(1))
+        norm_chars.extend(chunk)
+        owners.extend([speaker] * len(chunk))
+    norm = ''.join(norm_chars)
+    result, cursor = [], 0
+    for segment in segments:
+        seg_text = _norm_map(segment.get('text') or '')
+        if not seg_text:
+            continue
+        at = norm.find(seg_text, cursor)
+        if at < 0:
+            at = norm.find(seg_text)
+        if at < 0:
+            return None
+        cursor = at + len(seg_text)
+        start = segment.get('start') or 0
+        end = segment.get('end') or start
+        span = max(end - start, 0)
+        total = len(seg_text)
+        cuts, piece_start, speaker = [], 0, owners[at]
+        for offset in range(at, at + total):
+            if owners[offset] != speaker:
+                cuts.append((piece_start, offset - at, speaker))
+                piece_start, speaker = offset - at, owners[offset]
+        cuts.append((piece_start, total, speaker))
+        for left, right, who in cuts:
+            piece = seg_text[left:right].strip()
+            if not piece:
+                continue
+            result.append({'word': piece,
+                           'start': round(start + span * left / total, 2),
+                           'end': round(start + span * right / total, 2),
+                           'speaker': who})
+    return result or None
+
+
 def polza_words(data, dialog):
     """Words with speakers if the provider gave them; segments as a fallback."""
+    if dialog:
+        marked = polza_segments_with_speakers(data)
+        if marked:
+            return marked
     words = data.get('words') or []
     if not words and data.get('segments'):
         words = []
@@ -367,7 +445,8 @@ def transcribe_part(path, engine, dialog):
         usage = data.get('usage') or {}
         seconds = usage.get('duration') or usage.get('durationSeconds') or 0
         words = polza_words(data, dialog)
-        return (words, {'cost': usage.get('cost') or 0, 'seconds': seconds}, model, dialog,
+        diarized = bool(dialog and any(w.get('speaker') is not None for w in words))
+        return (words, {'cost': usage.get('cost') or 0, 'seconds': seconds}, model, diarized,
                 data.get('text') or ' '.join(str(w.get('word', '')) for w in words))
     model = stt_model(dialog)
     try:
