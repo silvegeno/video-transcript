@@ -21,6 +21,9 @@ app = FastAPI(title='Конспект встреч')
 if not os.environ.get('OPENROUTER_API_KEY'):
     load_dotenv(Path(__file__).resolve().parents[1] / '.env', override=True)
 PRESENTATION_DIR = Path(__file__).resolve().parents[1] / 'presentation'
+
+# Страницы правятся часто: без no-store браузер держит старый app.js и не видит новых кнопок.
+NO_STORE = {'Cache-Control': 'no-store, max-age=0'}
 DATA_DIR = Path(os.environ.get('DATA_DIR', './data'))
 _busy = False
 _lock = asyncio.Lock()
@@ -83,7 +86,7 @@ def startup():
 
 @app.get('/', response_class=HTMLResponse)
 def index():
-    return FileResponse(PRESENTATION_DIR / 'index.html', media_type='text/html')
+    return FileResponse(PRESENTATION_DIR / 'index.html', media_type='text/html', headers=NO_STORE)
 
 
 @app.get('/index.html', response_class=HTMLResponse)
@@ -93,17 +96,17 @@ def index_page():
 
 @app.get('/workspace.html', response_class=HTMLResponse)
 def workspace():
-    return FileResponse(PRESENTATION_DIR / 'workspace.html', media_type='text/html')
+    return FileResponse(PRESENTATION_DIR / 'workspace.html', media_type='text/html', headers=NO_STORE)
 
 
 @app.get('/styles.css')
 def styles():
-    return FileResponse(PRESENTATION_DIR / 'styles.css', media_type='text/css')
+    return FileResponse(PRESENTATION_DIR / 'styles.css', media_type='text/css', headers=NO_STORE)
 
 
 @app.get('/app.js')
 def app_js():
-    return FileResponse(PRESENTATION_DIR / 'app.js', media_type='application/javascript')
+    return FileResponse(PRESENTATION_DIR / 'app.js', media_type='application/javascript', headers=NO_STORE)
 
 
 @app.get('/health')

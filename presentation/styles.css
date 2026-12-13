@@ -35,8 +35,8 @@
 .upload-options label{display:block;font-size:11px;font-weight:700;color:#506078;margin:0}
 .upload-options select{margin-top:6px}
 .meeting-side{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
-.link-danger{border:0;background:none;color:#b6473e;font:700 10px inherit;cursor:pointer;padding:4px 2px;text-decoration:underline}
-.link-danger:hover{color:#8f231c}
+.link-danger{border:1px solid #e8cac6;background:#fdf4f3;border-radius:6px;color:#b6473e;font:600 11px/1 inherit;cursor:pointer;padding:7px 10px;text-decoration:none;transition:background .15s,border-color .15s,color .15s}
+.link-danger:hover{background:#f8e5e2;border-color:#d8a49e;color:#8f231c}
 .meeting-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:9px}
 .meeting-meta .cost-chip{margin-top:0}
 .meta-chip{display:inline-block;background:#f5f7fa;border-radius:6px;color:#61728a;padding:5px 8px;font-size:9px}
