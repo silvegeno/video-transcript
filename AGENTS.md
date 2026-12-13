@@ -79,7 +79,8 @@ tests/ tools/ docs/ samples/ models/
 - Локально: `docker compose up -d --build` → `http://127.0.0.1:8767`, контейнер `video-transcript-web-1`, данные `./data/meetings`, тестов 80 passed.
 - Порт 8767 держит контейнер; локальный uvicorn параллельно не поднимется (bind 10048) — это норма.
 - VPS: `/opt/my_projects/video-transcript`, контейнер на `127.0.0.1:8130` healthy, домен `video-transcript.praktik-ai.ru`, лендинг в `landing/`, реестр `demo-gate` (клиент — 1 запись в 24 ч).
-- Чистка на VPS не работает, пока в `/opt/secrets/portfolio.env` нет `POLISH_API_KEY` и не прогнан `apply.sh`.
+- Чистка на VPS работает с 2026-12-13: `POLISH_API_KEY` в `/opt/secrets/projects.conf` берётся из `NORMAHUB_API_KEY`, `POLZA_API_KEY` — из одноимённого. На сервере видны движки `openrouter` и `polza`; `local` нет: GPU не нужен, образ собирается без `INSTALL_LOCAL_STT`, загрузка с `engine=local` отвечает 400.
+- 2026-12-13: живая проверка на сервере — 12-секундный M4A как лекция → `done`, `speakers []`, `diarized false`, чистка 1 абзац за $0.000019; `DELETE` отдаёт 200 и убирает файл.
 
 ## Уточнения заказчика
 
@@ -96,13 +97,14 @@ docker compose up -d --build
 # http://127.0.0.1:8767  — лендинг, /workspace.html — загрузка и список
 ```
 
+На Windows проще `run.cmd` (создаёт `.env`, собирает, поднимает, ждёт `/health`, открывает страницу); команды: `stop`, `logs`, `rebuild`, `local`.
+
 Локальный Whisper: `INSTALL_LOCAL_STT=1 docker compose build` и `WHISPER_MODELS_DIR` на каталог с моделью CTranslate2.
 
 ## Бэклог
 
-1. Проверить polza.ai живьём, когда появится ключ; выставить модель в каталоге, если имена сменятся.
-2. Ключ `POLISH_API_KEY` на VPS и прогон `apply.sh`.
-3. README: новые переменные (`POLISH_*`, `POLZA_*`, `WHISPER_*`) и решения этапа 8.
+1. Проверить polza.ai живьём, когда появится ключ: на сервере ключ есть, но движок запускался только через тесты на заглушках.
+2. README и AGENTS.md поддерживать при новых переменных (`POLISH_*`, `POLZA_*`, `WHISPER_*`).
 
 ## Известные грабли
 
