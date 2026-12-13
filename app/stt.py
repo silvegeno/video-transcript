@@ -272,7 +272,7 @@ def polza_request_transcription(path, model, diarize):
     data_url = 'data:audio/ogg;base64,' + base64.b64encode(Path(path).read_bytes()).decode('ascii')
     # polza.ai принимает файл полем multipart в виде data-URL (см. их /docs/api-reference/audio/transcriptions).
     fields = {'model': model, 'file': data_url, 'language': 'ru',
-              'response_format': 'verbose_json', 'temperature': '0',
+              'response_format': 'verbose_json',
               'timestamp_granularities[0]': 'word', 'timestamp_granularities[1]': 'segment'}
     try:
         response = httpx.post(f'{base}/audio/transcriptions', data=fields,
