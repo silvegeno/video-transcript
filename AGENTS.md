@@ -57,6 +57,7 @@ tests/ tools/ docs/ samples/ models/
 - 2026-12-13: движки `openrouter|polza|local` выбираются при загрузке; `/api/config` отдаёт только доступные (`local` — если установлен faster-whisper, `polza` — если есть ключ).
 - 2026-12-13: тип записи `dialog|lecture`. Для лекции диаризация не запрашивается (`STT_LECTURE_MODEL`, у polza `ai-sage/gigaam-v3`), префиксы «Спикер N» снимаются в стенограмме и в конспекте. Проверено живьём: 18-секундный клип → 1 реплика без спикера, `diarized: false`.
 - 2026-12-13: локальный Whisper включается сборкой `INSTALL_LOCAL_STT=1` (`requirements-local.txt`), иначе образ не тащит ~1,5 ГБ CUDA. Проверено на CPU моделью tiny (51 слово на 30 с).
+- 2026-12-13: локальный движок проверен на GPU (RTX 4060 Ti, образ 3,8 ГБ): модель `Systran/faster-whisper-medium` (1,5 ГБ) в `models/faster-whisper-medium`, каталог смонтирован в `/models`; в `.env` `INSTALL_LOCAL_STT=1`, `WHISPER_MODEL_PATH=/models/faster-whisper-medium`, `WHISPER_DEVICE=cuda`, `WHISPER_COMPUTE_TYPE=float16`. Без `LD_LIBRARY_PATH` на `site-packages/nvidia/{cublas,cudnn}/lib` ctranslate2 падает «Library libcublas.so.12 is not found». Локальная модель не различает говорящих: диалог 20 с → `diarized false`, `speakers []`, поэтому подпись в списке «Локально (Whisper, без спикеров)».
 - 2026-12-13: polza.ai проверена живьём на VPS (`ai-sage/gigaam-v3` — лекция, `-diarize` — диалог). Три особенности видны только на живых вызовах: `temperature` в multipart нельзя слать строкой (HTTP 400 «должно быть числом») — не шлём вовсе; спикеры приходят маркерами `[S0]`/`[S1]` внутри `text`, а не в `segments[].speaker`, их разбирает `polza_segments_with_speakers` (сегмент режется по границе смены голоса, время интерполируется); `diarized` ставится только если метки нашлись. Качество GigaAM на коротких обрезках слабее Scribe — теряются слова на стыке фраз.
 
 ## Окружение этой машины
@@ -77,10 +78,10 @@ tests/ tools/ docs/ samples/ models/
 
 ## Состояние на 2026-12-13
 
-- Локально: `docker compose up -d --build` → `http://127.0.0.1:8767`, контейнер `video-transcript-web-1`, данные `./data/meetings`, тестов 80 passed.
+- Локально: `docker compose up -d --build` → `http://127.0.0.1:8767`, контейнер `video-transcript-web-1`, данные `./data/meetings`, тестов 83 passed. Образ с локальным Whisper — 3,8 ГБ; при `.env` без `INSTALL_LOCAL_STT` сборка лёгкая, но движка `local` нет.
 - Порт 8767 держит контейнер; локальный uvicorn параллельно не поднимется (bind 10048) — это норма.
 - VPS: `/opt/my_projects/video-transcript`, контейнер на `127.0.0.1:8130` healthy, домен `video-transcript.praktik-ai.ru`, лендинг в `landing/`, реестр `demo-gate` (клиент — 1 запись в 24 ч).
-- Чистка на VPS работает с 2026-12-13: `POLISH_API_KEY` в `/opt/secrets/projects.conf` берётся из `NORMAHUB_API_KEY`, `POLZA_API_KEY` — из одноимённого. На сервере видны движки `openrouter` и `polza`; `local` нет: GPU не нужен, образ собирается без `INSTALL_LOCAL_STT`, загрузка с `engine=local` отвечает 400.
+- Чистка на VPS работает с 2026-12-13: `POLISH_API_KEY` в `/opt/secrets/projects.conf` берётся из `NORMAHUB_API_KEY`, `POLZA_API_KEY` — из одноимённого. На сервере видны движки `openrouter` и `polza`; `local` нет: GPU нет, образ собирается без `INSTALL_LOCAL_STT`, загрузка с `engine=local` отвечает 400.
 - 2026-12-13: живая проверка на сервере — 12-секундный M4A как лекция → `done`, `speakers []`, `diarized false`, чистка 1 абзац за $0.000019; `DELETE` отдаёт 200 и убирает файл.
 
 ## Уточнения заказчика
@@ -100,7 +101,7 @@ docker compose up -d --build
 
 На Windows проще `run.cmd` (создаёт `.env`, собирает, поднимает, ждёт `/health`, открывает страницу); команды: `stop`, `logs`, `rebuild`, `local`.
 
-Локальный Whisper: `INSTALL_LOCAL_STT=1 docker compose build` и `WHISPER_MODELS_DIR` на каталог с моделью CTranslate2.
+Локальный Whisper: `INSTALL_LOCAL_STT=1` в `.env` включает его при сборке (`run.cmd rebuild`), модель `Systran/faster-whisper-medium` лежит в `models/faster-whisper-medium` (монтируется в `/models`), устройство — `WHISPER_DEVICE=cuda`. Без `.env` движок не собирается и в списке не появляется.
 
 ## Бэклог
 
@@ -112,6 +113,8 @@ docker compose up -d --build
 - OpenRouter: `diarize=true` только у моделей с диаризацией, обязателен `verbose_json`. base64 сверх 25 МБ принимают только OpenAI/Groq — аудио всегда сжимается.
 - Диаризация ошибается при наложении голосов; метки переименовываются в UI и не выдаются за личности.
 - faster-whisper 1.2.1 несовместим с PyAV 19 (`av.open(metadata_errors=...)` убрали) — закреплён `av==15.1.0`, иначе падает на первом файле.
+- Локальный Whisper в контейнере: `Library libcublas.so.12 is not found` — нужен `LD_LIBRARY_PATH` на `site-packages/nvidia/*/lib`, pip-пакеты кладут библиотеки туда, а не в системные пути.
+- Скачивание модели с HuggingFace через прокси зависает на середине `model.bin`; `curl -L -C -` докачивает с того же места, `snapshot_download` начинает заново.
 - polza.ai: поля multipart всегда строки, поэтому числовые параметры вроде `temperature` он отвергает (400); диаризация — только маркерами в `text`, `segments[].speaker` пуст.
 - В контейнере `127.0.0.1:10809` — сам контейнер; прокси хоста только `host.docker.internal:10809`.
 - `patch` на Windows нормализует CRLF→LF по файлу — содержимое не страдает.
