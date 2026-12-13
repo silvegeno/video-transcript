@@ -30,3 +30,19 @@
 .transcript-controls input[type=checkbox]{display:inline-block;width:auto;margin:0;padding:0;border-radius:4px;accent-color:var(--blue);cursor:pointer}
 .transcript-controls small{font-size:10px;color:#8793a2}
 .details-content .transcript-controls+.transcript-output{margin-top:10px}
+
+.upload-options{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 4px}
+.upload-options label{display:block;font-size:11px;font-weight:700;color:#506078;margin:0}
+.upload-options select{margin-top:6px}
+.meeting-side{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.link-danger{border:0;background:none;color:#b6473e;font:700 10px inherit;cursor:pointer;padding:4px 2px;text-decoration:underline}
+.link-danger:hover{color:#8f231c}
+.meeting-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:9px}
+.meeting-meta .cost-chip{margin-top:0}
+.meta-chip{display:inline-block;background:#f5f7fa;border-radius:6px;color:#61728a;padding:5px 8px;font-size:9px}
+.polish-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;padding-top:10px;border-top:1px dashed #e5eaf1;width:100%}
+.polish-tools label{display:inline-flex;align-items:center;gap:8px;margin:0;font-size:11px}
+.polish-tools select{width:auto;margin:0;padding:7px 9px;font-size:11px}
+.polish-tools .download{width:auto;margin:0;cursor:pointer;color:#405a8c}
+.polish-stats{font-size:10px;color:#8793a2}
+@media(max-width:600px){.upload-options{grid-template-columns:1fr}}

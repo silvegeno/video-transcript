@@ -2,7 +2,11 @@ name: video-transcript
 
 services:
   web:
-    build: .
+    build:
+      context: .
+      # INSTALL_LOCAL_STT=1 добавляет faster-whisper и CUDA-библиотеки в образ.
+      args:
+        INSTALL_LOCAL_STT: "${INSTALL_LOCAL_STT:-0}"
     restart: unless-stopped
     env_file:
       - .env
@@ -13,12 +17,19 @@ services:
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
       NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1}
+      # Локальный движок: каталог с моделями CTranslate2 (например large-v3).
+      WHISPER_MODEL_PATH: ${WHISPER_MODEL_PATH:-/models/large-v3}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cuda}
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8767}:8000"
     volumes:
       # JSON встреч лежат в ./data на хосте: их видно в проводнике,
       # они переживают пересборку. Для VPS можно заменить на named volume.
       - ./data:/data
+      # Модели Whisper только читаются; каталог можно не создавать, если движок облачный.
+      - ${WHISPER_MODELS_DIR:-./models}:/models:ro
+    # GPU нужен локальному распознаванию; без NVIDIA-рантайма строку уберите.
+    gpus: all
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:

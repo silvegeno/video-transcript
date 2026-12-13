@@ -11,11 +11,14 @@ def normalize(value):
     return ' '.join(value.casefold().replace('ё', 'е').split())
 
 
-def transcript_text(utterances, speaker_labels=None):
+def transcript_text(utterances, speaker_labels=None, recording_type='dialog'):
     labels = speaker_labels or {}
     lines = []
     for item in utterances:
         speaker = item['speaker']
+        if recording_type == 'lecture' and speaker is None:
+            lines.append(item['text'])
+            continue
         name = labels.get(str(speaker), f'Спикер {speaker + 1}' if isinstance(speaker, int) else 'Спикер не определён')
         lines.append(f"{name}: {item['text']}")
     return '\n'.join(lines)
@@ -48,8 +51,9 @@ def parse_summary(content, transcript):
     return data, dropped
 
 
-def make_summary(utterances, speaker_labels=None):
-    text = transcript_text(utterances, speaker_labels)
+def make_summary(utterances, speaker_labels=None, recording_type='dialog'):
+    text = transcript_text(utterances, speaker_labels, recording_type)
+    lecture = recording_type == 'lecture'
     model = os.environ.get('SUMMARY_MODEL', 'google/gemini-2.5-flash')
     key = os.environ.get('OPENROUTER_API_KEY', '')
     if not key:
@@ -65,7 +69,10 @@ def make_summary(utterances, speaker_labels=None):
               'личные мнения не являются решениями. Открытые вопросы — только оставшиеся без ответа или '
               'явно отложенные; не перечисляй вопросы интервью, на которые был дан ответ. '
               'Для owner используй метку говорящего из расшифровки, если исполнитель явно установлен, '
-              'иначе null; не используй местоимения. Для deadline используй точное выражение из расшифровки или null.\n\nРасшифровка:\n' + text)
+              'иначе null; не используй местоимения. Для deadline используй точное выражение из расшифровки или null.'
+              + (' Это запись лекции: говорит один человек, разметки говорящих нет — в полях speaker всегда null.'
+                 if lecture else '')
+              + '\n\nРасшифровка:\n' + text)
     usage = {'cost': 0}
     for attempt in (1, 2):
         try:

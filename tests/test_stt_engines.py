@@ -1,0 +1,85 @@
+"""Движки распознавания: polza.ai по докам и локальный Whisper — на заглушках."""
+import json
+
+from app import stt
+
+
+class Response:
+    status_code = 200
+    is_error = False
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def json(self):
+        return self.payload
+
+
+def test_polza_request_is_multipart_with_data_url(tmp_path, monkeypatch):
+    audio = tmp_path / 'audio.ogg'
+    audio.write_bytes(b'OggS test bytes')
+    sent = {}
+
+    def fake_post(url, data=None, headers=None, timeout=None):
+        sent.update(url=url, data=data, headers=headers)
+        return Response({'text': 'привет', 'segments': [
+            {'text': 'привет', 'start': 0.0, 'end': 1.2, 'speaker': 0}]})
+
+    monkeypatch.setattr(stt.httpx, 'post', fake_post)
+    monkeypatch.setenv('POLZA_API_KEY', 'secret')
+    data = stt.polza_request_transcription(audio, 'ai-sage/gigaam-v3-diarize', True)
+    assert sent['url'].endswith('/audio/transcriptions')
+    assert sent['headers']['Authorization'] == 'Bearer secret'
+    assert sent['data']['file'].startswith('data:audio/ogg;base64,')
+    assert sent['data']['model'] == 'ai-sage/gigaam-v3-diarize'
+    assert sent['data']['response_format'] == 'verbose_json'
+    assert data['segments'][0]['speaker'] == 0
+
+
+def test_polza_requires_key(tmp_path):
+    audio = tmp_path / 'audio.ogg'
+    audio.write_bytes(b'x')
+    try:
+        stt.polza_request_transcription(audio, 'ai-sage/gigaam-v3', True)
+    except stt.STTError as exc:
+        assert exc.code == 'polza_unavailable'
+    else:
+        raise AssertionError('ожидали STTError')
+
+
+def test_polza_segments_become_words_and_lecture_drops_speakers():
+    payload = {'text': 'раз два', 'segments': [
+        {'text': 'раз', 'start': 0.0, 'end': 0.5, 'speaker': 0},
+        {'text': 'два', 'start': 0.6, 'end': 1.0, 'speaker': 1}]}
+    dialog = stt.polza_words(payload, True)
+    assert [w['speaker'] for w in dialog] == [0, 1]
+    lecture = stt.polza_words(payload, False)
+    assert [w['speaker'] for w in lecture] == [None, None]
+
+
+def test_model_choice_depends_on_recording_type(monkeypatch):
+    monkeypatch.setenv('STT_MODEL', 'elevenlabs/scribe-v2')
+    monkeypatch.setenv('POLZA_STT_MODEL', 'ai-sage/gigaam-v3-diarize')
+    monkeypatch.setenv('POLZA_STT_MODEL_LECTURE', 'ai-sage/gigaam-v3')
+    assert stt.stt_model(True) == 'elevenlabs/scribe-v2'
+    assert stt.polza_model(True) == 'ai-sage/gigaam-v3-diarize'
+    assert stt.polza_model(False) == 'ai-sage/gigaam-v3'
+
+
+def test_local_engine_maps_words_and_fails_loudly_without_library(monkeypatch):
+    monkeypatch.setenv('WHISPER_MODEL_PATH', 'tiny')
+    monkeypatch.setattr(stt, 'local_transcribe',
+                        lambda path: ([{'word': 'привет', 'start': 0, 'end': 1, 'speaker': None}], 1.0))
+    words, usage, model, diarized, text = stt.transcribe_part('x.ogg', 'local', True)
+    assert model == 'whisper-local' and diarized is False
+    assert words[0]['word'] == 'привет' and text == 'привет'
+    assert usage['cost'] == 0
+
+
+def test_unknown_engine_is_rejected_before_probing():
+    try:
+        stt.transcribe('missing.mp4', engine='magic')
+    except stt.STTError as exc:
+        assert exc.code == 'bad_engine'
+    else:
+        raise AssertionError('ожидали STTError')

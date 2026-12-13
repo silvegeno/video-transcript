@@ -15,6 +15,12 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Локальный Whisper не нужен по умолчанию: он тянет cuDNN/cuBLAS (~1.5 ГБ)
+# и работает только там, где есть GPU. Включается аргументом сборки.
+ARG INSTALL_LOCAL_STT=0
+COPY requirements-local.txt ./
+RUN if [ "$INSTALL_LOCAL_STT" = "1" ]; then pip install --no-cache-dir -r requirements-local.txt; fi
+
 COPY app ./app
 COPY presentation ./presentation
 COPY tools ./tools

@@ -27,7 +27,7 @@ def strip_fillers(text):
     return cleaned, removed
 
 
-def transcript_lines(utterances, labels, *, interval_seconds=120, clean=False):
+def transcript_lines(utterances, labels, *, interval_seconds=120, clean=False, lecture=False):
     """Format utterances with time markers before the next utterance at each tick."""
     if interval_seconds <= 0:
         raise ValueError('interval_seconds must be positive')
@@ -52,7 +52,7 @@ def transcript_lines(utterances, labels, *, interval_seconds=120, clean=False):
             label = f'Спикер {speaker + 1}' if isinstance(speaker, int) else 'Спикер не определён'
         lines.extend(pending)
         pending.clear()
-        lines.append(f'{label}: {text}')
+        lines.append(text if lecture and speaker is None else f'{label}: {text}')
     # pending markers at EOF have no following speech and are intentionally omitted.
     return lines
 

@@ -38,9 +38,10 @@ def save(meeting):
             temp.unlink(missing_ok=True)
 
 
-def create_meeting(file_name):
+def create_meeting(file_name, recording_type='dialog', engine='openrouter'):
     meeting = {'id': uuid.uuid4().hex, 'file_name': file_name,
                'created_at': datetime.now(timezone.utc).isoformat(), 'status': 'processing',
+               'recording_type': recording_type, 'engine': engine,
                'transcript': None, 'summary': None, 'speaker_labels': {}, 'error': None}
     save(meeting)
     return meeting
@@ -48,6 +49,16 @@ def create_meeting(file_name):
 
 def load(id):
     return json.loads(meeting_path(id).read_text(encoding='utf-8'))
+
+
+def delete(id):
+    """Удаляет запись вместе с расшифровкой. Возвращает False, если её уже нет."""
+    path = meeting_path(id)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return False
+    return True
 
 
 def list_meetings():
@@ -69,7 +80,9 @@ def public_meeting(meeting):
     summary = meeting.get('summary') or {}
     stt_cost = ((transcript.get('usage') or {}).get('cost'))
     summary_cost = ((summary.get('usage') or {}).get('cost'))
-    cost = None if stt_cost is None and summary_cost is None else (stt_cost or 0) + (summary_cost or 0)
+    polish_cost = (meeting.get('polish') or {}).get('usage', {}).get('cost')
+    cost = None if stt_cost is None and summary_cost is None else \
+        (stt_cost or 0) + (summary_cost or 0) + (polish_cost or 0)
     speakers = transcript.get('speakers') or []
     error = meeting.get('error')
     return {
@@ -79,6 +92,9 @@ def public_meeting(meeting):
                   if isinstance(error, dict) else None),
         'summary': summary, 'speakers': speakers,
         'speaker_labels': meeting.get('speaker_labels') or {},
+        'recording_type': meeting.get('recording_type') or 'dialog',
+        'engine': meeting.get('engine') or 'openrouter',
+        'polished': bool((meeting.get('polish') or {}).get('blocks')),
         'cost_usd': cost,
     }
 

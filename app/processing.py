@@ -1,10 +1,27 @@
 """Entry point for processing a local video, independent of web or storage."""
+import logging
+import os
 from pathlib import Path
-from app.stt import STTError, transcribe
+
+from app.polish import polish_transcript
+from app.stt import transcribe
 from app.summary import make_summary
 
 
-def process_video(video_path, *, workdir=None):
+def _polish_enabled():
+    return (os.environ.get('POLISH_ENABLED', '1') or '1').strip().lower() not in ('0', 'false', 'no', 'off')
+
+
+def process_video(video_path, *, workdir=None, engine=None, recording_type=None):
     path = Path(video_path)
-    transcript = transcribe(path, workdir=workdir)
-    return {'transcript': transcript, 'summary': make_summary(transcript['utterances'])}
+    transcript = transcribe(path, workdir=workdir, engine=engine, recording_type=recording_type)
+    result = {'transcript': transcript,
+              'summary': make_summary(transcript['utterances'], recording_type=transcript.get('recording_type'))}
+    if _polish_enabled():
+        try:
+            result['polish'] = polish_transcript(transcript['utterances'],
+                                                 recording_type=transcript.get('recording_type') or 'dialog')
+        except Exception as exc:  # noqa: BLE001 — чистка не должна валить расшифровку
+            logging.warning('Чистка текста не удалась: %s', exc)
+            result['polish'] = {'error': str(exc)}
+    return result

@@ -1,0 +1,9 @@
+# Локальное распознавание (сборка образа с INSTALL_LOCAL_STT=1).
+# ctranslate2 требует cuDNN 9 и cuBLAS 12 внутри Linux-образа;
+# на Windows эти библиотеки приходят с драйвером, в slim-образе их нет.
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 зовёт av.open(metadata_errors=...), а PyAV 19 это
+# ключевое слово убрал: с av>=19 падает TypeError на первом файле.
+av==15.1.0
+nvidia-cudnn-cu12==9.5.1.17
+nvidia-cublas-cu12==12.4.5.8

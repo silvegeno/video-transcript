@@ -24,7 +24,7 @@ async def make_client():
 def test_upload_returns_processing_then_done_and_list_is_compact(app_env, monkeypatch):
     async def scenario():
         gate = threading.Event()
-        def fake_process(path):
+        def fake_process(path, **kwargs):
             # process_video runs in a worker thread; the event only gates completion briefly.
             gate.wait(2)
             return {'transcript': {'text': 'hello', 'utterances': [{'speaker': 0, 'text': 'hello'}],
@@ -57,7 +57,7 @@ def test_upload_returns_processing_then_done_and_list_is_compact(app_env, monkey
 
 def test_duplicate_upload_rejected_without_second_meeting(app_env, monkeypatch):
     async def scenario():
-        monkeypatch.setattr(main, 'process_video', lambda path: {
+        monkeypatch.setattr(main, 'process_video', lambda path, **kwargs: {
             'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': .01}},
             'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': .001}},
         })
@@ -123,7 +123,7 @@ def test_list_size_for_one_hundred_cards(app_env):
 
 def test_no_size_limit_without_max_upload_mb(app_env, monkeypatch):
     monkeypatch.delenv('MAX_UPLOAD_MB', raising=False)
-    monkeypatch.setattr(main, 'process_video', lambda path: {
+    monkeypatch.setattr(main, 'process_video', lambda path, **kwargs: {
         'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': 0}},
         'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}},
     })
@@ -162,7 +162,7 @@ def test_detail_views_available_for_meetings_without_stage5_metadata(app_env):
 
 
 def test_audio_upload_accepted_and_unknown_extension_rejected(app_env, monkeypatch):
-    monkeypatch.setattr(main, 'process_video', lambda path: {
+    monkeypatch.setattr(main, 'process_video', lambda path, **kwargs: {
         'transcript': {'utterances': [], 'speakers': [], 'usage': {'cost': 0}},
         'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}},
     })
@@ -187,3 +187,60 @@ def test_audio_upload_accepted_and_unknown_extension_rejected(app_env, monkeypat
             assert mp3.status_code == 200
 
     asyncio.run(scenario())
+
+
+def test_delete_meeting_removes_record_and_transcript(app_env):
+    meeting = storage.create_meeting('gone.mp4')
+    meeting.update(status='done', transcript={'speakers': [], 'utterances': [{'speaker': 0, 'text': 'x'}]})
+    storage.save(meeting)
+
+    async def scenario():
+        async with await make_client() as client:
+            assert (await client.delete(f"/api/meetings/{meeting['id']}")).status_code == 200
+            assert (await client.get(f"/api/meetings/{meeting['id']}")).status_code == 404
+            assert (await client.delete(f"/api/meetings/{meeting['id']}")).status_code == 404
+            assert (await client.get('/api/meetings')).json() == []
+    asyncio.run(scenario())
+    assert not (app_env / 'meetings' / f"{meeting['id']}.json").exists()
+
+
+def test_upload_rejects_unknown_recording_type_and_engine(app_env):
+    async def scenario():
+        async with await make_client() as client:
+            bad_type = await client.post('/upload', data={'recording_type': 'podcast'},
+                                         files={'file': ('clip.mp4', b'bytes', 'video/mp4')})
+            assert bad_type.status_code == 400
+            bad_engine = await client.post('/upload', data={'engine': 'whisper-cloud'},
+                                           files={'file': ('clip.mp4', b'bytes', 'video/mp4')})
+            assert bad_engine.status_code == 400
+            assert (await client.get('/api/meetings')).json() == []
+    asyncio.run(scenario())
+
+
+def test_lecture_upload_has_no_speaker_prefix(app_env, monkeypatch):
+    seen = {}
+
+    def fake_process(path, **kwargs):
+        seen.update(kwargs)
+        return {'transcript': {'utterances': [{'speaker': None, 'start': 0.0, 'end': 2.0, 'text': 'Слово лекции'}],
+                               'speakers': [], 'usage': {'cost': 0}},
+                'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}}}
+
+    monkeypatch.setattr(main, 'process_video', fake_process)
+
+    async def scenario():
+        async with await make_client() as client:
+            response = await client.post('/upload', data={'recording_type': 'lecture', 'engine': 'openrouter'},
+                                         files={'file': ('lecture.mp4', b'lecture bytes', 'video/mp4')})
+            assert response.status_code == 200
+            record = response.json()
+            assert record['recording_type'] == 'lecture'
+            for _ in range(100):
+                detail = (await client.get(f"/api/meetings/{record['id']}")).json()
+                if detail['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            assert detail['status'] == 'done'
+            assert detail['transcript']['lines'] == ['Слово лекции']
+    asyncio.run(scenario())
+    assert seen == {'engine': 'openrouter', 'recording_type': 'lecture'}

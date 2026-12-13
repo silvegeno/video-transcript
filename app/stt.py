@@ -250,13 +250,151 @@ def speaker_fingerprints(parts, chunks, workdir):
     return fingerprints
 
 
-def transcribe(video_path, *, workdir=None):
+
+def stt_model(dialog):
+    if dialog:
+        return os.environ.get('STT_MODEL', 'elevenlabs/scribe-v2')
+    return os.environ.get('STT_LECTURE_MODEL') or os.environ.get('STT_MODEL', 'elevenlabs/scribe-v2')
+
+
+def polza_model(dialog):
+    if dialog:
+        return os.environ.get('POLZA_STT_MODEL', 'ai-sage/gigaam-v3-diarize')
+    return os.environ.get('POLZA_STT_MODEL_LECTURE', 'ai-sage/gigaam-v3')
+
+
+def polza_request_transcription(path, model, diarize):
+    """OpenAI-compatible STT endpoint of polza.ai (GigaAM для русского)."""
+    key = os.environ.get('POLZA_API_KEY')
+    if not key:
+        raise STTError('polza_unavailable', 'Не задан POLZA_API_KEY для распознавания через polza.ai.')
+    base = (os.environ.get('POLZA_BASE_URL') or 'https://polza.ai/api/v1').rstrip('/')
+    data_url = 'data:audio/ogg;base64,' + base64.b64encode(Path(path).read_bytes()).decode('ascii')
+    # polza.ai принимает файл полем multipart в виде data-URL (см. их /docs/api-reference/audio/transcriptions).
+    fields = {'model': model, 'file': data_url, 'language': 'ru',
+              'response_format': 'verbose_json', 'temperature': '0',
+              'timestamp_granularities[0]': 'word', 'timestamp_granularities[1]': 'segment'}
+    try:
+        response = httpx.post(f'{base}/audio/transcriptions', data=fields,
+                              headers={'Authorization': f'Bearer {key}'},
+                              timeout=float(os.environ.get('STT_TIMEOUT_SEC', '300')))
+    except httpx.RequestError as exc:
+        raise STTError('provider_error', f'Сервис распознавания недоступен: {exc}') from exc
+    if response.is_error:
+        body = response.text.replace(key, '[скрыто]')
+        raise STTError('provider_error', f'polza.ai HTTP {response.status_code}: {body[:500]}',
+                       response.status_code)
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise STTError('provider_error', 'polza.ai вернул некорректный JSON.') from exc
+
+
+def polza_words(data, dialog):
+    """Words with speakers if the provider gave them; segments as a fallback."""
+    words = data.get('words') or []
+    if not words and data.get('segments'):
+        words = []
+        for segment in data['segments']:
+            text = (segment.get('text') or '').strip()
+            if not text:
+                continue
+            words.append({'word': text, 'start': segment.get('start') or 0,
+                          'end': segment.get('end') or segment.get('start') or 0,
+                          'speaker': segment.get('speaker')})
+    if not dialog:
+        return [{**w, 'speaker': None} for w in words]
+    return words
+
+
+_WHISPER = {}
+
+
+def local_transcribe(path):
+    """faster-whisper on the local GPU; no diarization — one voice per recording."""
+    model_path = os.environ.get('WHISPER_MODEL_PATH', 'large-v3')
+    device = os.environ.get('WHISPER_DEVICE', 'cuda')
+    compute = os.environ.get('WHISPER_COMPUTE_TYPE') or ('float16' if device == 'cuda' else 'int8')
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as exc:
+        raise STTError('local_unavailable',
+                       'Локальное распознавание не установлено в этом образе. '
+                       'Соберите образ с INSTALL_LOCAL_STT=1 или выберите облачный движок.') from exc
+    key = f'{model_path}|{device}|{compute}'
+    if key not in _WHISPER:
+        try:
+            _WHISPER[key] = WhisperModel(model_path, device=device, compute_type=compute)
+        except Exception as exc:  # noqa: BLE001 — ctranslate2 бросает разные типы
+            if device == 'cuda':
+                _WHISPER[key] = WhisperModel(model_path, device='cpu', compute_type='int8')
+            else:
+                raise STTError('local_unavailable',
+                               f'Не удалось загрузить локальную модель: {exc}') from exc
+    model = _WHISPER[key]
+    try:
+        segments, info = model.transcribe(str(path), language='ru', vad_filter=True,
+                                          vad_parameters={'min_silence_duration_ms': 500},
+                                          condition_on_previous_text=False, beam_size=5,
+                                          word_timestamps=True)
+        words = []
+        for segment in segments:
+            for word in segment.words or []:
+                text = (word.word or '').strip()
+                if text:
+                    words.append({'word': text, 'start': float(word.start),
+                                  'end': float(word.end), 'speaker': None})
+        duration = float(getattr(info, 'duration', 0) or 0)
+    except STTError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise STTError('provider_error', f'Локальное распознавание не удалось: {exc}') from exc
+    return words, duration
+
+
+def engine_name():
+    return os.environ.get('STT_ENGINE', 'openrouter')
+
+
+def transcribe_part(path, engine, dialog):
+    """One request for one audio part: (words, usage, model, diarized)."""
+    if engine == 'local':
+        words, seconds = local_transcribe(path)
+        return words, {'cost': 0, 'seconds': seconds}, 'whisper-local', False, ' '.join(w['word'] for w in words)
+    if engine == 'polza':
+        model = polza_model(dialog)
+        data = polza_request_transcription(path, model, dialog)
+        usage = data.get('usage') or {}
+        seconds = usage.get('duration') or usage.get('durationSeconds') or 0
+        words = polza_words(data, dialog)
+        return (words, {'cost': usage.get('cost') or 0, 'seconds': seconds}, model, dialog,
+                data.get('text') or ' '.join(str(w.get('word', '')) for w in words))
+    model = stt_model(dialog)
+    try:
+        data = request_transcription(path, model, dialog)
+        diarized = dialog
+    except STTError as exc:
+        if exc.status != 400 and not (exc.status and 500 <= exc.status < 600):
+            raise
+        model = os.environ.get('STT_FALLBACK_MODEL', 'google/gemini-3.5-transcribe')
+        data = request_transcription(path, model, False)
+        diarized = False
+    usage = data.get('usage') or {}
+    words = data.get('words') or []
+    if not diarized:
+        words = [{**w, 'speaker': None} for w in words]
+    return (words, {'cost': usage.get('cost', 0), 'seconds': usage.get('seconds', 0)}, model, diarized,
+            data.get('text') or ' '.join(str(w.get('word', '')) for w in words))
+
+
+def transcribe(video_path, *, workdir=None, engine=None, recording_type=None):
+    engine = engine or engine_name()
+    if engine not in ('openrouter', 'polza', 'local'):
+        raise STTError('bad_engine', 'Неизвестный движок распознавания.')
     media = probe_media(video_path)
     if media['duration'] > float(os.environ.get('MAX_DURATION_SEC', '7200')):
         raise STTError('too_long', 'Запись длиннее 2 часов. Обработка такой длительности не поддерживается.')
-    model = os.environ.get('STT_MODEL', 'elevenlabs/scribe-v2')
-    fallback = os.environ.get('STT_FALLBACK_MODEL', 'google/gemini-3.5-transcribe')
-    diarized = True
+    dialog = (recording_type or 'dialog') != 'lecture'
     with tempfile.TemporaryDirectory(prefix='meeting-stt-', dir=workdir) as tmp:
         audio = extract_audio(video_path, Path(tmp) / 'audio.ogg')
         seconds = int(os.environ.get('CHUNK_SECONDS', '1200'))
@@ -270,7 +408,9 @@ def transcribe(video_path, *, workdir=None):
             parts = []
             for index, (offset, span) in enumerate(plan):
                 path = Path(tmp) / f'planned-{index:04d}.ogg'
-                subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-ss',str(offset),'-i',str(audio),'-t',str(span),'-vn','-ac','1','-ar','16000','-c:a','libopus','-b:a','24k','-f','ogg',str(path)],capture_output=True,check=True)
+                subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-ss', str(offset), '-i', str(audio),
+                                '-t', str(span), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus',
+                                '-b:a', '24k', '-f', 'ogg', str(path)], capture_output=True, check=True)
                 parts.append((path, offset))
         if any(p.stat().st_size > 25_000_000 for p, _ in parts):
             parts = split_audio(audio, max(1, seconds // 2), tmp)
@@ -278,54 +418,46 @@ def transcribe(video_path, *, workdir=None):
                 raise STTError('audio_too_large', 'Аудиозапись слишком велика для распознавания.')
         raw_chunks, metadata, texts = [], [], []
         single_request = len(parts) == 1
+        diarized = dialog
         for index, (part, offset) in enumerate(parts):
-            used = model
-            chunk_diarized = True
             try:
-                data = request_transcription(part, model, True)
+                words, usage, used, chunk_diarized, chunk_text = transcribe_part(part, engine, dialog)
             except STTError as exc:
-                if single_request and exc.code == 'provider_error' and (exc.status is None or exc.status >= 500):
+                if single_request and engine != 'local' and exc.code == 'provider_error' and \
+                        (exc.status is None or exc.status >= 500):
                     parts = split_audio(audio, seconds, tmp)
                     raw_chunks, metadata, texts = [], [], []
                     single_request = False
                     break
-                if exc.status != 400 and not (exc.status and 500 <= exc.status < 600):
-                    raise
-                used = fallback
-                chunk_diarized = False
-                data = request_transcription(part, fallback, False)
-            words = data.get('words') or []
+                raise
             if not chunk_diarized:
-                words = [{**w, 'speaker': None} for w in words]
                 diarized = False
-            texts.append(data.get('text', ''))
+            texts.append(chunk_text)
             raw_chunks.append((words, offset))
-            usage = data.get('usage') or {}
             metadata.append({'index': index, 'offset': offset, 'model': used,
                              'cost': usage.get('cost', 0), 'seconds': usage.get('seconds', 0)})
         if not single_request and not metadata:
             # Retry all chunks after a failed single large request.
             for index, (part, offset) in enumerate(parts):
-                used, chunk_diarized = model, True
-                try: data = request_transcription(part, model, True)
-                except STTError as exc:
-                    if exc.status != 400 and not (exc.status and 500 <= exc.status < 600): raise
-                    used, chunk_diarized = fallback, False
-                    data = request_transcription(part, fallback, False)
-                chunk_words = data.get('words') or []
-                if not chunk_diarized: chunk_words = [{**w, 'speaker': None} for w in chunk_words]; diarized = False
-                texts.append(data.get('text', '')); raw_chunks.append((chunk_words, offset))
-                usage=data.get('usage') or {}; metadata.append({'index':index,'offset':offset,'model':used,'cost':usage.get('cost',0),'seconds':usage.get('seconds',0)})
+                words, usage, used, chunk_diarized, chunk_text = transcribe_part(part, engine, dialog)
+                if not chunk_diarized:
+                    diarized = False
+                texts.append(chunk_text)
+                raw_chunks.append((words, offset))
+                metadata.append({'index': index, 'offset': offset, 'model': used,
+                                 'cost': usage.get('cost', 0), 'seconds': usage.get('seconds', 0)})
         matching = 'single_request' if len(raw_chunks) == 1 else 'boundary'
-        if len(raw_chunks) > 1:
+        if len(raw_chunks) > 1 and dialog:
             try:
                 fingerprints = speaker_fingerprints(parts, raw_chunks, tmp)
                 expected = {(ci, w.get('speaker')) for ci, (ws, _) in enumerate(raw_chunks)
                             for w in ws if w.get('speaker') is not None}
                 if fingerprints and expected <= fingerprints.keys():
-                    words, mappings = cluster_speakers(raw_chunks, fingerprints, float(os.environ.get('SPEAKER_MATCH_THRESHOLD', '.5')))
+                    words, mappings = cluster_speakers(raw_chunks, fingerprints,
+                                                       float(os.environ.get('SPEAKER_MATCH_THRESHOLD', '.5')))
                     matching = 'voice'
-                else: words, mappings = merge_chunk_words(raw_chunks)
+                else:
+                    words, mappings = merge_chunk_words(raw_chunks)
             except (OSError, subprocess.SubprocessError, ValueError, wave.Error):
                 words, mappings = merge_chunk_words(raw_chunks)
         else:
@@ -342,7 +474,8 @@ def transcribe(video_path, *, workdir=None):
         diarized = False
     return {'text': ' '.join(texts) or ' '.join(u['text'] for u in utterances),
             'utterances': utterances, 'speakers': speakers, 'diarized': diarized,
-            'model_used': model if all(c['model'] == model for c in metadata) else fallback,
+            'model_used': metadata[0]['model'] if metadata else '',
+            'engine': engine, 'recording_type': 'dialog' if dialog else 'lecture',
             'usage': {'cost': sum(c['cost'] or 0 for c in metadata),
                       'seconds': sum(c['seconds'] or 0 for c in metadata), 'chunks': len(metadata)},
             'chunks': metadata, 'audio_duration': media['duration'], 'speaker_matching': matching}

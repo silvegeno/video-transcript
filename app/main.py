@@ -5,11 +5,13 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
+from app import polish as polish_module
 from app import storage
 from app.processing import process_video
 from app.stt import BAD_FILE_MESSAGE, STTError
@@ -29,6 +31,20 @@ _tasks = set()
 VIDEO_SUFFIXES = {'.mp4', '.webm'}
 AUDIO_SUFFIXES = {'.m4a', '.mp3', '.wav', '.ogg', '.oga', '.opus', '.aac', '.flac', '.wma'}
 ALLOWED_SUFFIXES = VIDEO_SUFFIXES | AUDIO_SUFFIXES
+ENGINES = {'openrouter': 'OpenRouter (Scribe)', 'polza': 'polza.ai (GigaAM)', 'local': 'Локально (Whisper)'}
+RECORDING_TYPES = {'dialog': 'Разговор', 'lecture': 'Лекция (один голос)'}
+
+
+def local_stt_available():
+    try:
+        import faster_whisper  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def polish_available():
+    return bool(os.environ.get('POLISH_API_KEY') or os.environ.get('NORMAHUB_API_KEY'))
 
 ERROR_MESSAGES = {
     'bad_file': BAD_FILE_MESSAGE,
@@ -112,30 +128,109 @@ def max_upload_bytes():
 @app.get('/api/config')
 def public_config():
     limit = max_upload_bytes()
-    return {'max_upload_mb': 0 if limit is None else round(limit / 1024 / 1024, 1)}
+    engines = {key: name for key, name in ENGINES.items()
+               if key != 'local' or local_stt_available()}
+    if not os.environ.get('POLZA_API_KEY'):
+        engines.pop('polza', None)
+    return {'max_upload_mb': 0 if limit is None else round(limit / 1024 / 1024, 1),
+            'engines': engines, 'recording_types': RECORDING_TYPES,
+            'default_engine': (os.environ.get('STT_ENGINE') or 'openrouter'),
+            'polish_available': polish_available(),
+            'polish_models': sorted(polish_module.PRICES),
+            'polish_model': os.environ.get('POLISH_MODEL') or polish_module.DEFAULT_MODEL}
+
+
+def speaker_label(speaker, labels):
+    label = (labels or {}).get(str(speaker)) or (labels or {}).get(speaker)
+    if label:
+        return label
+    return f'Спикер {speaker + 1}' if isinstance(speaker, int) else 'Спикер не определён'
+
+
+def decorate(meeting):
+    """Additive readable views; the stored meeting is never modified."""
+    meeting = copy.deepcopy(meeting)
+    lecture = (meeting.get('recording_type') or 'dialog') == 'lecture'
+    transcript = meeting.get('transcript')
+    labels = meeting.get('speaker_labels') or {}
+    if isinstance(transcript, dict) and isinstance(transcript.get('utterances'), list):
+        interval = float(os.environ.get('TRANSCRIPT_TIMECODE_SEC', '120'))
+        transcript['lines'] = transcript_lines(transcript['utterances'], labels,
+                                               interval_seconds=interval, clean=False, lecture=lecture)
+        transcript['lines_clean'] = transcript_lines(transcript['utterances'], labels,
+                                                     interval_seconds=interval, clean=True, lecture=lecture)
+        transcript['fillers_removed'] = sum(strip_fillers(u.get('text') or '')[1]
+                                            for u in transcript['utterances'])
+        service_clean = strip_service_lines(transcript['utterances'])
+        transcript['lines_service_clean'] = transcript_lines(service_clean, labels,
+                                                            interval_seconds=interval, clean=True,
+                                                            lecture=lecture)
+        transcript['service_lines_removed'] = len(transcript['utterances']) - len(service_clean)
+    polish = meeting.get('polish')
+    if isinstance(polish, dict) and isinstance(polish.get('blocks'), list):
+        lines, paragraphs = [], []
+        for block in polish['blocks']:
+            text = block.get('text') or ''
+            if not text:
+                continue
+            speaker = block.get('speaker')
+            prefix = '' if (lecture and speaker is None) else f'{speaker_label(speaker, labels)}: '
+            for part in re.split(r'\n\s*\n', text):
+                part = part.replace('\n', ' ').strip()
+                if part:
+                    paragraphs.append(part)
+                    lines.append(prefix + part)
+        polish['lines'] = lines
+        polish['paragraphs'] = paragraphs
+        polish['text'] = '\n\n'.join(paragraphs)
+    return meeting
 
 
 @app.get('/api/meetings/{meeting_id}')
 def meeting_detail(meeting_id: str):
     try:
-        meeting = copy.deepcopy(storage.load(meeting_id))
-        transcript = meeting.get('transcript')
-        if isinstance(transcript, dict) and isinstance(transcript.get('utterances'), list):
-            labels = meeting.get('speaker_labels') or {}
-            interval = float(os.environ.get('TRANSCRIPT_TIMECODE_SEC', '120'))
-            transcript['lines'] = transcript_lines(transcript['utterances'], labels,
-                                                   interval_seconds=interval, clean=False)
-            transcript['lines_clean'] = transcript_lines(transcript['utterances'], labels,
-                                                         interval_seconds=interval, clean=True)
-            transcript['fillers_removed'] = sum(strip_fillers(u.get('text') or '')[1]
-                                                for u in transcript['utterances'])
-            service_clean = strip_service_lines(transcript['utterances'])
-            transcript['lines_service_clean'] = transcript_lines(service_clean, labels,
-                                                                 interval_seconds=interval, clean=True)
-            transcript['service_lines_removed'] = len(transcript['utterances']) - len(service_clean)
-        return meeting
+        return decorate(storage.load(meeting_id))
     except (ValueError, FileNotFoundError):
         raise HTTPException(404, 'Встреча не найдена.')
+
+
+@app.delete('/api/meetings/{meeting_id}')
+def delete_meeting(meeting_id: str):
+    try:
+        removed = storage.delete(meeting_id)
+    except ValueError:
+        raise HTTPException(404, 'Встреча не найдена.')
+    if not removed:
+        raise HTTPException(404, 'Встреча не найдена.')
+    return {'deleted': meeting_id}
+
+
+@app.post('/api/meetings/{meeting_id}/polish')
+def repolish(meeting_id: str, body: dict | None = None):
+    """Re-run the LLM cleanup of an already transcribed meeting."""
+    body = body or {}
+    model = body.get('model')
+    if model is not None and model not in polish_module.PRICES:
+        raise HTTPException(400, 'Неизвестная модель чистки.')
+    try:
+        meeting = storage.load(meeting_id)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, 'Встреча не найдена.')
+    transcript = meeting.get('transcript') or {}
+    if not transcript.get('utterances'):
+        raise HTTPException(400, 'В этой встрече ещё нет расшифровки.')
+    if not polish_available():
+        raise HTTPException(400, 'Чистка текста не настроена: нужен POLISH_API_KEY.')
+    try:
+        result = polish_module.polish_transcript(
+            transcript['utterances'],
+            recording_type=meeting.get('recording_type') or 'dialog',
+            model=model)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f'Чистка текста не удалась: {exc}')
+    meeting['polish'] = result
+    storage.save(meeting)
+    return decorate(meeting)
 
 
 @app.patch('/api/meetings/{meeting_id}/speakers')
@@ -168,11 +263,12 @@ def patch_speakers(meeting_id: str, body: dict):
         raise HTTPException(400, 'Указана неверная метка говорящего или операция слияния.')
 
 
-async def _process_meeting(meeting_id, path):
+async def _process_meeting(meeting_id, path, engine, recording_type):
     global _busy
     meeting = None
     try:
-        result = await asyncio.to_thread(process_video, path)
+        result = await asyncio.to_thread(process_video, path, engine=engine,
+                                         recording_type=recording_type)
         meeting = storage.load(meeting_id)
         meeting.update(result, status='done', error=None)
     except Exception as exc:
@@ -193,9 +289,18 @@ async def _process_meeting(meeting_id, path):
 
 
 @app.post('/upload')
-async def upload(request: Request, file: UploadFile = File(...)):
+async def upload(request: Request, file: UploadFile = File(...),
+                 recording_type: str = Form('dialog'), engine: str = Form('openrouter')):
     global _busy
     filename = Path(file.filename or '').name
+    if recording_type not in RECORDING_TYPES:
+        raise HTTPException(400, 'Неизвестный тип записи.')
+    if engine not in ENGINES:
+        raise HTTPException(400, 'Неизвестный движок распознавания.')
+    if engine == 'local' and not local_stt_available():
+        raise HTTPException(400, 'Локальное распознавание не установлено в этом образе.')
+    if engine == 'polza' and not os.environ.get('POLZA_API_KEY'):
+        raise HTTPException(400, 'Не задан ключ polza.ai (POLZA_API_KEY).')
     if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
         raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
     max_bytes = max_upload_bytes()
@@ -226,11 +331,11 @@ async def upload(request: Request, file: UploadFile = File(...)):
             path = None
             raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
                                       'meeting': storage.public_meeting(prior)})
-        meeting = storage.create_meeting(filename)
+        meeting = storage.create_meeting(filename, recording_type=recording_type, engine=engine)
         meeting['file_sha256'] = digest.hexdigest()
         meeting['file_size'] = size
         storage.save(meeting)
-        task = asyncio.create_task(_process_meeting(meeting['id'], path))
+        task = asyncio.create_task(_process_meeting(meeting['id'], path, engine, recording_type))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
         path = None  # now owned by the background task
