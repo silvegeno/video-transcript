@@ -18,6 +18,8 @@ import re
 
 import httpx
 
+from app.paragraphs import split_blocks
+
 # Цены нормы (доллары за миллион токенов), замер 2026-12-13 по /v1/models.
 PRICES = {
     'glm-5.3-flash': (0.025, 0.10),
@@ -256,10 +258,14 @@ def polish_transcript(utterances, *, recording_type='dialog', model=None, base_u
             texts[index].append(text)
             if not ok:
                 failed.append({'reason': reason, 'chars': len(source)})
+    polished = [{'speaker': b['speaker'], 'text': ' '.join(texts[i]).strip() or b['text']}
+                for i, b in enumerate(blocks)]
     return {
         'model': model,
-        'blocks': [{'speaker': b['speaker'], 'text': ' '.join(texts[i]).strip() or b['text']}
-                   for i, b in enumerate(blocks)],
+        'blocks': polished,
+        # Готовые абзацы по смыслу. Блоки — куски запроса к модели по ~7000 знаков,
+        # их границы не совпадают с границами абзацев, поэтому считается отдельно.
+        'paragraphs': split_blocks(polished),
         'chunks': len(groups),
         'chunks_failed': len(failed),
         'failures': failed,

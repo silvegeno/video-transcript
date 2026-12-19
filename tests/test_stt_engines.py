@@ -102,7 +102,7 @@ def test_model_choice_depends_on_recording_type(monkeypatch):
 def test_local_engine_maps_words_and_fails_loudly_without_library(monkeypatch):
     monkeypatch.setenv('WHISPER_MODEL_PATH', 'tiny')
     monkeypatch.setattr(stt, 'local_transcribe',
-                        lambda path: ([{'word': 'привет', 'start': 0, 'end': 1, 'speaker': None}], 1.0))
+                        lambda path, prompt=None: ([{'word': 'привет', 'start': 0, 'end': 1, 'speaker': None}], 1.0))
     words, usage, model, diarized, text = stt.transcribe_part('x.ogg', 'local', True)
     assert model == 'whisper-local' and diarized is False
     assert words[0]['word'] == 'привет' and text == 'привет'
@@ -116,3 +116,27 @@ def test_unknown_engine_is_rejected_before_probing():
         assert exc.code == 'bad_engine'
     else:
         raise AssertionError('ожидали STTError')
+
+
+def test_selected_local_model_is_passed_to_transcriber(monkeypatch):
+    seen = {}
+    monkeypatch.setenv('WHISPER_RUSSIAN_PATH', '/models/russian')
+    def fake(path, prompt=None, model_path=None):
+        seen.update(path=path, prompt=prompt, model_path=model_path)
+        return [{'word': 'текст', 'start': 0, 'end': 1}], 1
+    monkeypatch.setattr(stt, 'local_transcribe', fake)
+    words, usage, model, diarized, text = stt.transcribe_part('audio.ogg', 'local_russian', False, prompt='термины')
+    assert seen == {'path': 'audio.ogg', 'prompt': 'термины', 'model_path': '/models/russian'}
+    assert model == 'local_russian' and not diarized and text == 'текст'
+
+
+def test_additional_model_availability_requires_complete_download(monkeypatch, tmp_path):
+    from app import main
+    monkeypatch.setattr(main, 'local_stt_available', lambda: True)
+    monkeypatch.setenv('WHISPER_RUSSIAN_PATH', str(tmp_path))
+    assert not main.local_engine_available('local_russian')
+    for name in ('model.bin', 'config.json', 'tokenizer.json'):
+        (tmp_path / name).write_bytes(b'x')
+    assert main.local_engine_available('local_russian')
+    (tmp_path / '.download-incomplete').touch()
+    assert not main.local_engine_available('local_russian')

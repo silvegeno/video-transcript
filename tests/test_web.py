@@ -243,4 +243,50 @@ def test_lecture_upload_has_no_speaker_prefix(app_env, monkeypatch):
             assert detail['status'] == 'done'
             assert detail['transcript']['lines'] == ['Слово лекции']
     asyncio.run(scenario())
-    assert seen == {'engine': 'openrouter', 'recording_type': 'lecture'}
+    assert seen == {'engine': 'openrouter', 'recording_type': 'lecture', 'topic': 'auto'}
+
+
+def test_topic_flows_to_processing_and_reaches_card(app_env, monkeypatch):
+    seen = {}
+
+    def fake_process(path, **kwargs):
+        seen.update(kwargs)
+        return {'transcript': {'utterances': [{'speaker': None, 'start': 0.0, 'end': 1.0, 'text': 'ФСТЭК'}],
+                               'speakers': [], 'usage': {'cost': 0},
+                               'terms_topic': 'infosec', 'terms_prompt_chars': 640},
+                'summary': {'summary': '', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}}}
+
+    monkeypatch.setattr(main, 'process_video', fake_process)
+
+    async def scenario():
+        async with await make_client() as client:
+            config = (await client.get('/api/config')).json()
+            assert 'infosec' in config['topics'] and config['default_topic'] == 'auto'
+
+            response = await client.post('/upload',
+                                         data={'recording_type': 'lecture', 'engine': 'openrouter', 'topic': 'infosec'},
+                                         files={'file': ('lecture_mp4.mp4', b'lecture bytes', 'video/mp4')})
+            assert response.status_code == 200
+            record = response.json()
+            assert record['topic'] == 'infosec'
+            for _ in range(100):
+                detail = (await client.get(f"/api/meetings/{record['id']}")).json()
+                if detail['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            assert detail['status'] == 'done'
+            assert detail['transcript']['terms_topic'] == 'infosec'
+            card = (await client.get('/api/meetings')).json()[0]
+            assert card['topic'] == 'infosec' and card['terms_topic'] == 'infosec'
+    asyncio.run(scenario())
+    assert seen['topic'] == 'infosec'
+
+
+def test_unknown_topic_is_rejected(app_env):
+    async def scenario():
+        async with await make_client() as client:
+            response = await client.post('/upload', data={'topic': 'astrology'},
+                                         files={'file': ('clip.mp4', b'bytes', 'video/mp4')})
+            assert response.status_code == 400
+            assert (await client.get('/api/meetings')).json() == []
+    asyncio.run(scenario())

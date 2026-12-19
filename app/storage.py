@@ -38,10 +38,10 @@ def save(meeting):
             temp.unlink(missing_ok=True)
 
 
-def create_meeting(file_name, recording_type='dialog', engine='openrouter'):
+def create_meeting(file_name, recording_type='dialog', engine='openrouter', topic='auto'):
     meeting = {'id': uuid.uuid4().hex, 'file_name': file_name,
                'created_at': datetime.now(timezone.utc).isoformat(), 'status': 'processing',
-               'recording_type': recording_type, 'engine': engine,
+               'recording_type': recording_type, 'engine': engine, 'topic': topic,
                'transcript': None, 'summary': None, 'speaker_labels': {}, 'error': None}
     save(meeting)
     return meeting
@@ -94,6 +94,9 @@ def public_meeting(meeting):
         'speaker_labels': meeting.get('speaker_labels') or {},
         'recording_type': meeting.get('recording_type') or 'dialog',
         'engine': meeting.get('engine') or 'openrouter',
+        'topic': meeting.get('topic') or 'auto',
+        'terms_topic': (transcript.get('terms_topic') if isinstance(transcript, dict) else None),
+        'terms_fixes_count': (transcript.get('terms_fixes_count') if isinstance(transcript, dict) else None),
         'polished': bool((meeting.get('polish') or {}).get('blocks')),
         'cost_usd': cost,
     }

@@ -13,8 +13,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from app import polish as polish_module
 from app import storage
+from app import terms as terms_module
+from app.paragraphs import split_blocks
 from app.processing import process_video
-from app.stt import BAD_FILE_MESSAGE, STTError
+from app.stt import BAD_FILE_MESSAGE, STTError, LOCAL_MODELS, local_model_path
 from app.transcript import strip_fillers, strip_service_lines, transcript_lines
 
 app = FastAPI(title='Конспект встреч')
@@ -35,7 +37,9 @@ VIDEO_SUFFIXES = {'.mp4', '.webm'}
 AUDIO_SUFFIXES = {'.m4a', '.mp3', '.wav', '.ogg', '.oga', '.opus', '.aac', '.flac', '.wma'}
 ALLOWED_SUFFIXES = VIDEO_SUFFIXES | AUDIO_SUFFIXES
 ENGINES = {'openrouter': 'OpenRouter (Scribe)', 'polza': 'polza.ai (GigaAM)',
-           'local': 'Локально (Whisper, без спикеров)'}
+           'local': 'Локально (Whisper, без спикеров)',
+           'local_large_v3': 'Локально (Whisper large-v3, без спикеров)',
+           'local_russian': 'Локально (Whisper large-v3 Russian, без спикеров)'}
 RECORDING_TYPES = {'dialog': 'Разговор', 'lecture': 'Лекция (один голос)'}
 
 
@@ -45,6 +49,16 @@ def local_stt_available():
     except ImportError:
         return False
     return True
+
+
+def local_engine_available(engine):
+    if not local_stt_available():
+        return False
+    if engine == 'local':
+        return True
+    model_dir = Path(local_model_path(engine))
+    return (not (model_dir / '.download-incomplete').exists() and
+            all((model_dir / name).is_file() for name in ('model.bin', 'config.json', 'tokenizer.json')))
 
 
 def polish_available():
@@ -133,11 +147,13 @@ def max_upload_bytes():
 def public_config():
     limit = max_upload_bytes()
     engines = {key: name for key, name in ENGINES.items()
-               if key != 'local' or local_stt_available()}
+               if key not in ('local', *LOCAL_MODELS) or local_engine_available(key)}
     if not os.environ.get('POLZA_API_KEY'):
         engines.pop('polza', None)
     return {'max_upload_mb': 0 if limit is None else round(limit / 1024 / 1024, 1),
             'engines': engines, 'recording_types': RECORDING_TYPES,
+            'topics': terms_module.TOPICS,
+            'default_topic': os.environ.get('TERMS_TOPIC') or terms_module.DEFAULT_TOPIC,
             'default_engine': (os.environ.get('STT_ENGINE') or 'openrouter'),
             'polish_available': polish_available(),
             'polish_models': sorted(polish_module.PRICES),
@@ -171,22 +187,25 @@ def decorate(meeting):
                                                             lecture=lecture)
         transcript['service_lines_removed'] = len(transcript['utterances']) - len(service_clean)
     polish = meeting.get('polish')
-    if isinstance(polish, dict) and isinstance(polish.get('blocks'), list):
-        lines, paragraphs = [], []
-        for block in polish['blocks']:
-            text = block.get('text') or ''
-            if not text:
-                continue
-            speaker = block.get('speaker')
-            prefix = '' if (lecture and speaker is None) else f'{speaker_label(speaker, labels)}: '
-            for part in re.split(r'\n\s*\n', text):
+    if isinstance(polish, dict):
+        stored = polish.get('paragraphs')
+        if not (isinstance(stored, list) and stored) and isinstance(polish.get('blocks'), list):
+            # Старые встречи: абзацев в JSON нет — считаем по блокам чистки на чтении.
+            stored = split_blocks(polish['blocks'])
+        if isinstance(stored, list) and stored:
+            lines, paragraphs = [], []
+            for item in stored:
+                part = (item.get('text') if isinstance(item, dict) else item) or ''
                 part = part.replace('\n', ' ').strip()
-                if part:
-                    paragraphs.append(part)
-                    lines.append(prefix + part)
-        polish['lines'] = lines
-        polish['paragraphs'] = paragraphs
-        polish['text'] = '\n\n'.join(paragraphs)
+                if not part:
+                    continue
+                speaker = item.get('speaker') if isinstance(item, dict) else None
+                prefix = '' if (lecture and speaker is None) else f'{speaker_label(speaker, labels)}: '
+                paragraphs.append(part)
+                lines.append(prefix + part)
+            polish['lines'] = lines
+            polish['paragraphs'] = paragraphs
+            polish['text'] = '\n\n'.join(paragraphs)
     return meeting
 
 
@@ -267,12 +286,12 @@ def patch_speakers(meeting_id: str, body: dict):
         raise HTTPException(400, 'Указана неверная метка говорящего или операция слияния.')
 
 
-async def _process_meeting(meeting_id, path, engine, recording_type):
+async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto'):
     global _busy
     meeting = None
     try:
         result = await asyncio.to_thread(process_video, path, engine=engine,
-                                         recording_type=recording_type)
+                                         recording_type=recording_type, topic=topic)
         meeting = storage.load(meeting_id)
         meeting.update(result, status='done', error=None)
     except Exception as exc:
@@ -294,15 +313,18 @@ async def _process_meeting(meeting_id, path, engine, recording_type):
 
 @app.post('/upload')
 async def upload(request: Request, file: UploadFile = File(...),
-                 recording_type: str = Form('dialog'), engine: str = Form('openrouter')):
+                 recording_type: str = Form('dialog'), engine: str = Form('openrouter'),
+                 topic: str = Form('auto')):
     global _busy
     filename = Path(file.filename or '').name
     if recording_type not in RECORDING_TYPES:
         raise HTTPException(400, 'Неизвестный тип записи.')
+    if topic not in terms_module.TOPICS:
+        raise HTTPException(400, 'Неизвестная тема записи.')
     if engine not in ENGINES:
         raise HTTPException(400, 'Неизвестный движок распознавания.')
-    if engine == 'local' and not local_stt_available():
-        raise HTTPException(400, 'Локальное распознавание не установлено в этом образе.')
+    if engine in ('local', *LOCAL_MODELS) and not local_engine_available(engine):
+        raise HTTPException(400, 'Локальная модель недоступна или распознавание не установлено в этом образе.')
     if engine == 'polza' and not os.environ.get('POLZA_API_KEY'):
         raise HTTPException(400, 'Не задан ключ polza.ai (POLZA_API_KEY).')
     if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
@@ -335,11 +357,12 @@ async def upload(request: Request, file: UploadFile = File(...),
             path = None
             raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
                                       'meeting': storage.public_meeting(prior)})
-        meeting = storage.create_meeting(filename, recording_type=recording_type, engine=engine)
+        meeting = storage.create_meeting(filename, recording_type=recording_type, engine=engine,
+                                         topic=topic)
         meeting['file_sha256'] = digest.hexdigest()
         meeting['file_size'] = size
         storage.save(meeting)
-        task = asyncio.create_task(_process_meeting(meeting['id'], path, engine, recording_type))
+        task = asyncio.create_task(_process_meeting(meeting['id'], path, engine, recording_type, topic))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
         path = None  # now owned by the background task
