@@ -1,0 +1,22 @@
+ЗАДАНИЕ: выполнить этап 10 — каскад LLM-провайдеров. Начать работу сейчас, не пересказывать документы.
+
+Прочитай `AGENTS.md` (раздел про стек и решения) и `docs/этап-10-провайдеры.md` (UTF-8) и выполни его точно.
+Работай только в `D:\BD_prog\education\uii_codex\7-multimodal-transcribe-video`.
+
+Что сделать:
+1. Новый `app/providers.py`: 4 провайдера (openrouter, polza, vsellm, normahub), маппинг 4 алиасов моделей,
+   проверка `GET /models` с кэшем и cooldown, `chat_completion` с переключением при ошибке/таймауте,
+   `health_snapshot`.
+2. Перевести `app/summary.py` и `app/polish.py` на этот слой; сохранить текущие проверки и формат ответа.
+3. `app/main.py`: `polish_available`, `/api/config`, новый `GET /api/providers/health`.
+4. Обновить `.env.example`, `README.md`, `AGENTS.md`, тесты; добавить `tests/test_providers.py`.
+5. Прогнать: `.venv/Scripts/python.exe -m pytest -q --basetemp=reports/pytest-hermes` и `node --check presentation/app.js`.
+
+Ограничения:
+- Сеть к реальным LLM-провайдерам в этом этапе не вызывать (только моки в тестах).
+- Не печатать значения ключей из `.env`.
+- Не трогать `app/slides.py`, `app/export.py`, `app/paragraphs.py`, `app/stt.py`, `app/processing.py`, `data/`, `reports/`, `Техническое задание.md`.
+- Не выполнять git add/commit/push.
+- Кириллицу писать через инструмент записи файлов, не через PowerShell/heredoc; в конце проверь `grep -rn '????' app tests` — пусто.
+
+Финал — отчёт: изменённые файлы, число passed, новые тесты, что осталось открытым.
