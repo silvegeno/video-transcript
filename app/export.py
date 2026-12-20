@@ -43,6 +43,11 @@ def _add_text(doc, text):
 def build_docx(meeting, meeting_dir):
     """Build a .docx from a decorated meeting (polish.paragraphs + slide images)."""
     doc = Document()
+    for style_name in ('Normal', 'Heading 1', 'Heading 2', 'Heading 3', 'List Bullet'):
+        try:
+            doc.styles[style_name].font.size = Pt(12)
+        except KeyError:
+            pass
     section = doc.sections[0]
     section.left_margin = section.right_margin = Cm(2.2)
     section.top_margin = section.bottom_margin = Cm(1.8)
@@ -120,6 +125,10 @@ def build_docx(meeting, meeting_dir):
         doc.add_heading('Слайды без привязки', level=2)
         for segment in unanchored:
             _add_slide(doc, meeting_dir, segment)
+
+    for paragraph in doc.paragraphs:
+        for run in paragraph.runs:
+            run.font.size = Pt(12)
 
     buffer = BytesIO()
     doc.save(buffer)
