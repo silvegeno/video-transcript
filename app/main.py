@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from app import polish as polish_module
+from app import providers
 from app import slides as slides_module
 from app import storage
 from app import terms as terms_module
@@ -67,7 +68,7 @@ def local_engine_available(engine):
 
 
 def polish_available():
-    return bool(os.environ.get('POLISH_API_KEY') or os.environ.get('NORMAHUB_API_KEY'))
+    return any(providers.key_present(p) for p in providers.PROVIDERS)
 
 ERROR_MESSAGES = {
     'bad_file': BAD_FILE_MESSAGE,
@@ -162,7 +163,14 @@ def public_config():
             'default_engine': (os.environ.get('STT_ENGINE') or 'openrouter'),
             'polish_available': polish_available(),
             'polish_models': sorted(polish_module.PRICES),
-            'polish_model': os.environ.get('POLISH_MODEL') or polish_module.DEFAULT_MODEL}
+            'polish_model': providers.resolve_model(os.environ.get('POLISH_MODEL'), polish_module.DEFAULT_MODEL),
+            'summary_model': providers.resolve_model(os.environ.get('SUMMARY_MODEL'), 'gpt-6-luna'),
+            'provider_order': providers.provider_order()}
+
+
+@app.get('/api/providers/health')
+def providers_health(refresh: bool = False):
+    return providers.health_snapshot(refresh=refresh)
 
 
 def speaker_label(speaker, labels):
@@ -340,7 +348,7 @@ def repolish(meeting_id: str, body: dict | None = None):
     if not transcript.get('utterances'):
         raise HTTPException(400, 'В этой встрече ещё нет расшифровки.')
     if not polish_available():
-        raise HTTPException(400, 'Чистка текста не настроена: нужен POLISH_API_KEY.')
+        raise HTTPException(400, 'Чистка текста не настроена: нужен ключ LLM-провайдера.')
     try:
         result = polish_module.polish_transcript(
             transcript['utterances'],

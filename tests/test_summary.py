@@ -34,7 +34,8 @@ def test_invalid_response_retried_once(monkeypatch, bad):
     response = Mock(is_error=False)
     response.json.return_value = {'choices': [{'message': {'content': bad}}], 'usage': {}}
     post = Mock(return_value=response)
-    monkeypatch.setattr(summary.httpx, 'post', post)
+    monkeypatch.setattr(summary.providers, 'provider_status', lambda *args: True)
+    monkeypatch.setattr(summary.providers.httpx, 'post', post)
     with pytest.raises(STTError, match='дважды') as exc:
         summary.make_summary([{'speaker': 0, 'text': 'слова'}])
     assert exc.value.code == 'summary_failed'

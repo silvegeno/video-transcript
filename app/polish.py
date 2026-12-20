@@ -19,11 +19,14 @@ import re
 import httpx
 
 from app.paragraphs import split_blocks
+from app import providers
 
 # Цены нормы (доллары за миллион токенов), замер 2026-12-13 по /v1/models.
 PRICES = {
     'glm-5.3-flash': (0.025, 0.10),
-    'gpt-6-luna': (0.035, 0.12),
+    'gpt-6-luna': (0.035, 0.15),
+    'deepseek-v4.1-flash-1017': (0.04, 0.12),
+    'deepseek-v4.1-flash-1214': (0.16, 0.60),
 }
 DEFAULT_MODEL = 'glm-5.3-flash'
 DEFAULT_BASE_URL = 'https://api.normahub.cc/v1'
@@ -166,34 +169,32 @@ def _parse_json_object(content):
     return data if isinstance(data, dict) else None
 
 
-def polish_group(items, *, model, base_url, api_key, timeout=180, attempts=2):
+def polish_group(items, *, model, base_url=None, api_key=None, timeout=180, attempts=2):
     """Один запрос на группу фрагментов. Возвращает {ключ: (текст, ok, причина)} и usage."""
-    import time as _time
     payload = {'model': model, 'temperature': 0,
                'messages': [{'role': 'user',
                              'content': GROUP_PROMPT + json.dumps({k: t for k, t in items}, ensure_ascii=False)}]}
     usage_total = {'prompt_tokens': 0, 'completion_tokens': 0}
     for attempt in range(attempts):
-        try:
-            response = httpx.post(f'{base_url}/chat/completions',
-                                  headers={'Authorization': f'Bearer {api_key}'},
-                                  json=payload, timeout=timeout)
-        except httpx.RequestError as exc:
-            if attempt + 1 < attempts:
-                _time.sleep(1.5)
-                continue
-            return ({k: (t, False, f'сеть: {exc.__class__.__name__}') for k, t in items}, usage_total)
-        if response.is_error:
-            if response.status_code in (429, 500, 502, 503, 504) and attempt + 1 < attempts:
-                _time.sleep(2.0)
-                continue
-            return ({k: (t, False, f'HTTP {response.status_code}') for k, t in items}, usage_total)
-        try:
-            data = response.json()
-            content = data['choices'][0]['message'].get('content') or ''
-        except (ValueError, KeyError, IndexError, TypeError):
-            return ({k: (t, False, 'некорректный ответ') for k, t in items}, usage_total)
-        usage = data.get('usage') or {}
+        if not (base_url and api_key):
+            try:
+                result = providers.chat_completion(payload['messages'], model=model, temperature=0, timeout=timeout)
+                content, usage = result['content'], result['usage']
+                usage_total.update(provider=result['provider'], model=result['model'])
+            except providers.ProviderError as exc:
+                return ({k: (t, False, str(exc)) for k, t in items}, usage_total)
+        else:
+            try:
+                response = httpx.post(f'{base_url}/chat/completions',
+                                      headers={'Authorization': f'Bearer {api_key}'},
+                                      json=payload, timeout=timeout)
+                if response.is_error:
+                    return ({k: (t, False, f'HTTP {response.status_code}') for k, t in items}, usage_total)
+                data = response.json()
+                content = data['choices'][0]['message'].get('content') or ''
+                usage = data.get('usage') or {}
+            except (httpx.RequestError, ValueError, KeyError, IndexError, TypeError):
+                return ({k: (t, False, 'некорректный ответ или ошибка сети') for k, t in items}, usage_total)
         usage_total['prompt_tokens'] += usage.get('prompt_tokens') or 0
         usage_total['completion_tokens'] += usage.get('completion_tokens') or 0
         parsed = _parse_json_object(content)
@@ -227,11 +228,11 @@ def estimate_cost(model, prompt_tokens, completion_tokens):
 def polish_transcript(utterances, *, recording_type='dialog', model=None, base_url=None,
                       api_key=None, chunk_chars=7000, max_workers=3, timeout=180):
     """Clean every block; blocks that fail verification stay untouched."""
-    model = model or os.environ.get('POLISH_MODEL') or DEFAULT_MODEL
-    base_url = (base_url or os.environ.get('POLISH_BASE_URL') or DEFAULT_BASE_URL).rstrip('/')
-    api_key = api_key or os.environ.get('POLISH_API_KEY') or os.environ.get('NORMAHUB_API_KEY')
-    if not api_key:
-        raise RuntimeError('Не задан ключ для чистки текста (POLISH_API_KEY).')
+    model = providers.resolve_model(model or os.environ.get('POLISH_MODEL'), DEFAULT_MODEL)
+    if api_key and not base_url:
+        base_url = DEFAULT_BASE_URL
+    if not api_key and not any(providers.key_present(p) for p in providers.PROVIDERS):
+        raise RuntimeError('Не задан ключ провайдера для чистки текста.')
     chunk_chars = int(os.environ.get('POLISH_CHUNK_CHARS') or chunk_chars)
     blocks = build_blocks(utterances, recording_type=recording_type, chunk_chars=chunk_chars)
     if not blocks:
@@ -250,9 +251,12 @@ def polish_transcript(utterances, *, recording_type='dialog', model=None, base_u
     texts = [[] for _ in blocks]
     failed = []
     prompt_tokens = completion_tokens = 0
+    used_providers = set()
     for group, results, usage in outcomes:
         prompt_tokens += usage['prompt_tokens']
         completion_tokens += usage['completion_tokens']
+        if usage.get('provider'):
+            used_providers.add(usage['provider'])
         for pos, (index, source) in enumerate(group):
             text, ok, reason = results.get(str(pos + 1), (source, False, 'фрагмент потерян'))
             texts[index].append(text)
@@ -270,6 +274,8 @@ def polish_transcript(utterances, *, recording_type='dialog', model=None, base_u
         'chunks_failed': len(failed),
         'failures': failed,
         'usage': {'prompt_tokens': prompt_tokens, 'completion_tokens': completion_tokens,
-                  'cost': estimate_cost(model, prompt_tokens, completion_tokens)},
+                  'cost': estimate_cost(model, prompt_tokens, completion_tokens),
+                  **({'provider': next(iter(used_providers)) if len(used_providers) == 1 else sorted(used_providers),
+                      'model': model} if used_providers else {})},
         'created_at': datetime.now(timezone.utc).isoformat(),
     }

@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-import httpx
+from app import providers
 from app.stt import STTError
 
 
@@ -54,10 +54,7 @@ def parse_summary(content, transcript):
 def make_summary(utterances, speaker_labels=None, recording_type='dialog'):
     text = transcript_text(utterances, speaker_labels, recording_type)
     lecture = recording_type == 'lecture'
-    model = os.environ.get('SUMMARY_MODEL', 'google/gemini-2.5-flash')
-    key = os.environ.get('OPENROUTER_API_KEY', '')
-    if not key:
-        raise STTError('summary_failed', 'Не задан ключ OpenRouter для конспекта.')
+    model = providers.resolve_model(os.environ.get('SUMMARY_MODEL'), 'gpt-6-luna')
     prompt = ('Составь конспект по расшифровке на русском языке. Не добавляй имена, сроки, суммы или факты, '
               'которых нет в расшифровке. Пустой раздел — пустой массив. Верни только JSON: '
               '{"summary":"2-4 абзаца", "decisions":[{"text":"...","speaker":"Спикер 1"}], '
@@ -76,19 +73,15 @@ def make_summary(utterances, speaker_labels=None, recording_type='dialog'):
     usage = {'cost': 0}
     for attempt in (1, 2):
         try:
-            response = httpx.post('https://openrouter.ai/api/v1/chat/completions',
-                                  headers={'Authorization': f'Bearer {key}'}, timeout=300,
-                                  json={'model': model, 'temperature': 0.2, 'max_tokens': 2000,
-                                        'response_format': {'type': 'json_object'},
-                                        'messages': [{'role': 'user', 'content': prompt}]})
-            if response.is_error:
-                raise STTError('summary_failed', f'Ошибка конспекта HTTP {response.status_code}: {response.text.replace(key, "[скрыто]")}')
-            payload = response.json()
-            usage['cost'] += (payload.get('usage') or {}).get('cost') or 0
-            parsed, dropped = parse_summary(payload['choices'][0]['message']['content'], text)
-            return {**parsed, 'dropped_fields': dropped, 'model': model, 'usage': usage, 'attempts': attempt}
+            payload = providers.chat_completion([{'role': 'user', 'content': prompt}], model=model,
+                                                temperature=0.2, max_tokens=2000,
+                                                response_format={'type': 'json_object'}, timeout=300)
+            usage['cost'] += payload['usage'].get('cost') or 0
+            parsed, dropped = parse_summary(payload['content'], text)
+            return {**parsed, 'dropped_fields': dropped, 'model': model, 'provider': payload['provider'],
+                    'usage': usage, 'attempts': attempt}
         except (ValueError, KeyError, TypeError, IndexError) as exc:
             if attempt == 2:
                 raise STTError('summary_failed', 'Модель дважды вернула некорректный конспект.') from exc
-        except httpx.RequestError as exc:
-            raise STTError('summary_failed', f'Сервис конспекта недоступен: {exc}') from exc
+        except providers.ProviderError as exc:
+            raise STTError('summary_failed', f'Провайдеры конспекта недоступны: {exc}') from exc

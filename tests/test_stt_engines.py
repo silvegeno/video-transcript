@@ -36,7 +36,8 @@ def test_polza_request_is_multipart_with_data_url(tmp_path, monkeypatch):
     assert data['segments'][0]['speaker'] == 0
 
 
-def test_polza_requires_key(tmp_path):
+def test_polza_requires_key(tmp_path, monkeypatch):
+    monkeypatch.delenv('POLZA_API_KEY', raising=False)
     audio = tmp_path / 'audio.ogg'
     audio.write_bytes(b'x')
     try:

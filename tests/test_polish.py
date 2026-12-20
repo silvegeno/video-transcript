@@ -123,6 +123,8 @@ def test_polish_transcript_applies_cleaned_block(monkeypatch):
 
 
 def test_polish_requires_api_key(monkeypatch):
+    for name in ('OPENROUTER_API_KEY', 'POLZA_API_KEY', 'VSELLM_API_KEY'):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv('POLISH_API_KEY', raising=False)
     monkeypatch.delenv('NORMAHUB_API_KEY', raising=False)
     with pytest.raises(RuntimeError):
