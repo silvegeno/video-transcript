@@ -5,9 +5,9 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     DATA_DIR=/data
 
-# ffmpeg/ffprobe извлекают и режут аудио — без них сервис не работает.
+# ffmpeg/ffprobe извлекают и режут аудио, tesseract читает заголовки слайдов.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg tesseract-ocr tesseract-ocr-rus \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

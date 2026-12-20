@@ -173,12 +173,46 @@ def _boundaries(scores, prefix_chars, total, min_chars, max_chars, penalty):
     return sorted(starts)
 
 
+def _split_long_sentence(sentence, limit):
+    """Фраза без знаков препинания длиннее limit режется по словам.
+
+    Слабая модель STT (например, Whisper large-v3) может вернуть минуты текста
+    без единой точки, и тогда одна «фраза» не влезает в max_chars — без этого
+    весь текст остаётся одним абзацем.
+    """
+    if len(sentence) <= limit:
+        return [sentence]
+    pieces, current = [], ''
+    for word in sentence.split():
+        if current and len(current) + 1 + len(word) > limit:
+            pieces.append(current)
+            current = word
+        else:
+            current = f'{current} {word}'.strip()
+    if current:
+        pieces.append(current)
+    return pieces
+
+
+def _hard_split(text, max_chars):
+    """Последний резерв: делим текст на куски по словам не длиннее max_chars."""
+    pieces = []
+    for word in text.split():
+        if pieces and len(pieces[-1]) + 1 + len(word) <= max_chars:
+            pieces[-1] = f'{pieces[-1]} {word}'
+        else:
+            pieces.append(word)
+    return pieces or [text]
+
+
 def split_paragraphs(text, *, min_chars=MIN_CHARS, max_chars=MAX_CHARS, penalty=PENALTY):
     """Текст → список абзацев. Слова и знаки препинания сохраняются до единого символа."""
     text = (text or '').strip()
     if not text:
         return []
     sentences = split_sentences(text)
+    limit = max(200, max_chars // 2)
+    sentences = [piece for sentence in sentences for piece in _split_long_sentence(sentence, limit)]
     if len(sentences) < 4 or len(text) <= max_chars:
         return [text]
     scores = _scores(sentences)
@@ -187,8 +221,8 @@ def split_paragraphs(text, *, min_chars=MIN_CHARS, max_chars=MAX_CHARS, penalty=
         prefix_chars.append(prefix_chars[-1] + len(sentence) + 1)
     starts = _boundaries(scores, prefix_chars, len(sentences), min_chars, max_chars, penalty)
     if starts is None:
-        # Ни один набор швов не уложился в лимиты (например, одна фраза длиннее max_chars).
-        return [text]
+        # Ни один набор швов не уложился в лимиты (например, одно слово длиннее max_chars).
+        return _hard_split(text, max_chars)
     bounds = [0] + starts + [len(sentences)]
     return [' '.join(sentences[a:b]) for a, b in zip(bounds, bounds[1:])]
 

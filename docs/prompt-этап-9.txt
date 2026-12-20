@@ -1,0 +1,23 @@
+ЗАДАНИЕ: реализовать инструмент tools/attach_slides.py по брифу docs/этап-9.md — начать работу сейчас.
+Проект: D:\BD_prog\education\uii_codex\7-multimodal-transcribe-video
+
+Прочитай AGENTS.md (правила и грабли), затем docs/этап-9.md — это задание.
+Документ — вход, а не предмет проверки: пересказывать его не надо, надо сделать код.
+
+Коротко:
+1. tools/attach_slides.py — чистые функции + CLI из §2 брифа (find_slide_bbox, detect_segments,
+   match_pdf_page, anchor_to_paragraph, build_blocks) и вывод slides/slide-NN.png, slides.json,
+   transcript.md.
+2. tests/test_slides.py — тесты только на чистые функции, без ffmpeg/tesseract/сети.
+3. Прогнать обязательную проверку из §4 брифа на записи 4-1 и сверить числа с ожиданиями.
+
+Границы (важно):
+- Это инструмент вне продукта: app/, presentation/, Dockerfile, requirements.txt, AGENTS.md,
+  README.md, Техническое задание.md НЕ менять. data/meetings/ только читать.
+- Сеть не нужна, вызовов провайдеров нет, docker не запускать, git-команды не выполнять.
+- pymupdf и tesseract только опционально: инструмент обязан работать без tesseract и без PDF.
+- .env не читать значениями и не печатать.
+- Временные файлы — не в /tmp (на Windows в MSYS это относительный путь).
+
+В ответе: созданные файлы, вывод прогона с числами (сегменты/pdf/frame/no-slide/привязано),
+фрагмент transcript.md, список расхождений с ожиданиями и git status --short.

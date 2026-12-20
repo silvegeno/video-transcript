@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import uuid
 
@@ -20,6 +21,20 @@ def meeting_path(id):
     if not isinstance(id, str) or len(id) != 32 or any(c not in '0123456789abcdef' for c in id):
         raise ValueError('invalid meeting id')
     return directory() / f'{id}.json'
+
+
+def meeting_dir(id):
+    """Каталог вложений встречи (картинки слайдов)."""
+    meeting_path(id)  # проверка id
+    path = directory() / id
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def slides_dir(id):
+    path = meeting_dir(id) / 'slides'
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def save(meeting):
@@ -52,12 +67,13 @@ def load(id):
 
 
 def delete(id):
-    """Удаляет запись вместе с расшифровкой. Возвращает False, если её уже нет."""
+    """Удаляет запись вместе с расшифровкой и картинками слайдов."""
     path = meeting_path(id)
     try:
         path.unlink()
     except FileNotFoundError:
         return False
+    shutil.rmtree(directory() / id, ignore_errors=True)
     return True
 
 
@@ -85,6 +101,9 @@ def public_meeting(meeting):
         (stt_cost or 0) + (summary_cost or 0) + (polish_cost or 0)
     speakers = transcript.get('speakers') or []
     error = meeting.get('error')
+    slides = meeting.get('slides')
+    slides_segments = slides.get('segments') if isinstance(slides, dict) else None
+    slides_count = sum(1 for item in (slides_segments or []) if item.get('kind') == 'slide')
     return {
         'id': meeting.get('id'), 'file_name': meeting.get('file_name'),
         'created_at': meeting.get('created_at'), 'status': meeting.get('status'),
@@ -98,6 +117,7 @@ def public_meeting(meeting):
         'terms_topic': (transcript.get('terms_topic') if isinstance(transcript, dict) else None),
         'terms_fixes_count': (transcript.get('terms_fixes_count') if isinstance(transcript, dict) else None),
         'polished': bool((meeting.get('polish') or {}).get('blocks')),
+        'slides_count': slides_count,
         'cost_usd': cost,
     }
 

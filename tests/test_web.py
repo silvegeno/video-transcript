@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+from pathlib import Path
 import threading
 
 import httpx
@@ -280,6 +281,64 @@ def test_topic_flows_to_processing_and_reaches_card(app_env, monkeypatch):
             assert card['topic'] == 'infosec' and card['terms_topic'] == 'infosec'
     asyncio.run(scenario())
     assert seen['topic'] == 'infosec'
+
+
+def test_upload_with_presentation_stores_slides_and_exports_docx(app_env, monkeypatch):
+    monkeypatch.setattr(main, 'process_video', lambda path, **kwargs: {
+        'transcript': {'utterances': [{'speaker': None, 'start': 0.0, 'end': 2.0, 'text': 'Слово лекции'}],
+                       'speakers': [], 'usage': {'cost': 0}, 'text': 'Слово лекции'},
+        'summary': {'summary': 'Кратко', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}},
+        'polish': {'blocks': [{'speaker': None, 'text': 'Слово лекции'}],
+                   'paragraphs': [{'speaker': None, 'text': 'Слово лекции'}]},
+    })
+
+    def fake_slides(video, meeting, *, pdf_path=None, out_dir=None):
+        assert pdf_path and Path(pdf_path).is_file()
+        image_dir = Path(out_dir) / 'slides'
+        image_dir.mkdir(parents=True, exist_ok=True)
+        import struct, zlib
+        def chunk(kind, data):
+            return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+        png = (b'\x89PNG\r\n\x1a\n' +
+               chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)) +
+               chunk(b'IDAT', zlib.compress(b'\x00\xff\xff\xff')) + chunk(b'IEND', b''))
+        (image_dir / 'slide-01.png').write_bytes(png)
+        return {'crop': [0, 0, 10, 10], 'fps': 1, 'warnings': [],
+                'segments': [{'index': 1, 'start_sec': 0.0, 'end_sec': 10.0, 'kind': 'slide',
+                              'source': 'pdf', 'pdf_page': 1, 'image': 'slides/slide-01.png',
+                              'paragraph_index': 0, 'timecode': '00:00:00', 'anchored': True}]}
+
+    monkeypatch.setattr(main.slides_module, 'extract_slides', fake_slides)
+
+    async def scenario():
+        async with await make_client() as client:
+            bad = await client.post('/upload', data={'recording_type': 'lecture', 'engine': 'openrouter'},
+                                    files={'file': ('lecture.mp4', b'lecture bytes', 'video/mp4'),
+                                           'presentation': ('slides.txt', b'not a pdf', 'text/plain')})
+            assert bad.status_code == 400
+            response = await client.post(
+                '/upload', data={'recording_type': 'lecture', 'engine': 'openrouter'},
+                files={'file': ('lecture.mp4', b'lecture bytes', 'video/mp4'),
+                       'presentation': ('slides.pdf', b'%PDF-1.4 fake', 'application/pdf')})
+            assert response.status_code == 200
+            record = response.json()
+            for _ in range(100):
+                detail = (await client.get(f"/api/meetings/{record['id']}")).json()
+                if detail['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            assert detail['status'] == 'done'
+            assert detail['slides']['segments'][0]['image_url'].endswith('/slides/slide-01.png')
+            assert (await client.get(f"/api/meetings/{record['id']}/slides/slide-01.png")).status_code == 200
+            assert (await client.get(f"/api/meetings/{record['id']}/slides/../bad")).status_code == 404
+            card = (await client.get('/api/meetings')).json()[0]
+            assert card['slides_count'] == 1
+            exported = await client.get(f"/api/meetings/{record['id']}/export.docx")
+            assert exported.status_code == 200
+            assert exported.content[:2] == b'PK'
+            assert (await client.delete(f"/api/meetings/{record['id']}")).status_code == 200
+            assert not (app_env / 'meetings' / record['id']).exists()
+    asyncio.run(scenario())
 
 
 def test_unknown_topic_is_rejected(app_env):

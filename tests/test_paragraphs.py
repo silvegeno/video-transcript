@@ -35,6 +35,15 @@ def test_split_keeps_every_word_and_punctuation():
     assert all(len(part) <= 300 for part in result)
 
 
+def test_punctuation_free_text_is_split_into_paragraphs():
+    """Whisper large-v3 иногда возвращает текст без точек: абзацы всё равно нужны."""
+    text = ' '.join(['слово'] * 2000)
+    result = paragraphs.split_paragraphs(text, min_chars=80, max_chars=300)
+    assert len(result) > 1
+    assert _words(' '.join(result)) == _words(text)
+    assert all(len(part) <= 300 for part in result)
+
+
 def test_audience_question_starts_paragraph():
     text = ('Мы разобрали категорирование и сроки, теперь смотрим дальше. '
             'Акт подписан, сведения ушли во ФСТЭК, ответ получен. '

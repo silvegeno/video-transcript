@@ -8,13 +8,18 @@ from pathlib import Path
 import re
 import shutil
 
+from datetime import datetime, timezone
+from urllib.parse import quote
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from app import polish as polish_module
+from app import slides as slides_module
 from app import storage
 from app import terms as terms_module
-from app.paragraphs import split_blocks
+from app.export import build_docx
+from app.paragraphs import MAX_CHARS, split_blocks
 from app.processing import process_video
 from app.stt import BAD_FILE_MESSAGE, STTError, LOCAL_MODELS, local_model_path
 from app.transcript import strip_fillers, strip_service_lines, transcript_lines
@@ -189,8 +194,12 @@ def decorate(meeting):
     polish = meeting.get('polish')
     if isinstance(polish, dict):
         stored = polish.get('paragraphs')
-        if not (isinstance(stored, list) and stored) and isinstance(polish.get('blocks'), list):
-            # Старые встречи: абзацев в JSON нет — считаем по блокам чистки на чтении.
+        if (not (isinstance(stored, list) and stored) or
+                (len(stored) == 1 and len(((stored[0].get('text') if isinstance(stored[0], dict)
+                                           else stored[0]) or '')) > MAX_CHARS)) \
+                and isinstance(polish.get('blocks'), list):
+            # Старые встречи: абзацев в JSON нет (или один абзац на всю лекцию
+            # из-за текста без знаков препинания) — считаем по блокам чистки на чтении.
             stored = split_blocks(polish['blocks'])
         if isinstance(stored, list) and stored:
             lines, paragraphs = [], []
@@ -206,6 +215,12 @@ def decorate(meeting):
             polish['lines'] = lines
             polish['paragraphs'] = paragraphs
             polish['text'] = '\n\n'.join(paragraphs)
+    slides = meeting.get('slides')
+    if isinstance(slides, dict):
+        for segment in slides.get('segments') or []:
+            image = segment.get('image')
+            if isinstance(image, str) and image.startswith('slides/'):
+                segment['image_url'] = f"/api/meetings/{meeting['id']}/slides/{Path(image).name}"
     return meeting
 
 
@@ -226,6 +241,88 @@ def delete_meeting(meeting_id: str):
     if not removed:
         raise HTTPException(404, 'Встреча не найдена.')
     return {'deleted': meeting_id}
+
+
+@app.get('/api/meetings/{meeting_id}/slides/{name}')
+def meeting_slide(meeting_id: str, name: str):
+    if not re.fullmatch(r'slide-\d+\.png', name):
+        raise HTTPException(404, 'Слайд не найден.')
+    try:
+        record = storage.meeting_path(meeting_id)
+    except ValueError:
+        raise HTTPException(404, 'Встреча не найдена.')
+    if not record.is_file():
+        raise HTTPException(404, 'Встреча не найдена.')
+    path = storage.directory() / meeting_id / 'slides' / name
+    if not path.is_file():
+        raise HTTPException(404, 'Слайд не найден.')
+    return FileResponse(path, media_type='image/png', headers=NO_STORE)
+
+
+@app.get('/api/meetings/{meeting_id}/export.docx')
+def export_docx(meeting_id: str):
+    try:
+        meeting = decorate(storage.load(meeting_id))
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, 'Встреча не найдена.')
+    data = build_docx(meeting, storage.directory() / meeting_id)
+    name = (Path(meeting.get('file_name') or 'meeting').stem or 'meeting') + '.docx'
+    return Response(data,
+                    media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                    headers={'Content-Disposition': f"attachment; filename*=UTF-8''{quote(name)}",
+                             'Cache-Control': 'no-store, max-age=0'})
+
+
+@app.post('/api/meetings/{meeting_id}/slides')
+async def attach_slides(meeting_id: str, file: UploadFile = File(...),
+                        presentation: UploadFile | None = File(None)):
+    """Добавить слайды к уже готовой встрече: заново загрузить видео и PDF."""
+    global _busy
+    try:
+        meeting = storage.load(meeting_id)
+    except (ValueError, FileNotFoundError):
+        raise HTTPException(404, 'Встреча не найдена.')
+    if meeting.get('status') != 'done':
+        raise HTTPException(400, 'Слайды можно добавить только к готовой расшифровке.')
+    filename = Path(file.filename or '').name
+    if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
+        raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
+    if not presentation or not (presentation.filename or '').strip() or Path(presentation.filename or '').suffix.lower() != '.pdf':
+        raise HTTPException(400, 'Нужна презентация в PDF.')
+    async with _lock:
+        if _busy:
+            raise HTTPException(409, 'Дождитесь завершения текущей обработки.')
+        _busy = True
+    temp = tmp_dir()
+    video_path = temp / f'attach-{os.urandom(8).hex()}{Path(filename).suffix.lower()}'
+    pdf_path = temp / f'attach-{os.urandom(8).hex()}.pdf'
+    try:
+        for upload, target in ((file, video_path), (presentation, pdf_path)):
+            with target.open('wb') as out:
+                while chunk := await upload.read(1024 * 1024):
+                    out.write(chunk)
+        result = await asyncio.to_thread(
+            slides_module.extract_slides, video_path, meeting, pdf_path=pdf_path,
+            out_dir=storage.meeting_dir(meeting_id))
+        meeting['slides'] = {
+            'source': presentation.filename or 'presentation.pdf',
+            'created_at': datetime.now(timezone.utc).isoformat(),
+            'crop': result['crop'], 'fps': result['fps'],
+            'warnings': result['warnings'], 'segments': result['segments'],
+        }
+        meeting.pop('slides_error', None)
+        storage.save(meeting)
+        return decorate(meeting)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logging.warning('Не удалось добавить слайды к %s: %s', meeting_id, exc)
+        raise HTTPException(400, f'Не удалось разобрать слайды: {exc}')
+    finally:
+        video_path.unlink(missing_ok=True)
+        pdf_path.unlink(missing_ok=True)
+        async with _lock:
+            _busy = False
 
 
 @app.post('/api/meetings/{meeting_id}/polish')
@@ -252,6 +349,7 @@ def repolish(meeting_id: str, body: dict | None = None):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, f'Чистка текста не удалась: {exc}')
     meeting['polish'] = result
+    slides_module.reanchor_slides(meeting)
     storage.save(meeting)
     return decorate(meeting)
 
@@ -286,7 +384,8 @@ def patch_speakers(meeting_id: str, body: dict):
         raise HTTPException(400, 'Указана неверная метка говорящего или операция слияния.')
 
 
-async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto'):
+async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto',
+                           presentation_path=None, presentation_name=None):
     global _busy
     meeting = None
     try:
@@ -294,6 +393,21 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
                                          recording_type=recording_type, topic=topic)
         meeting = storage.load(meeting_id)
         meeting.update(result, status='done', error=None)
+        if presentation_path:
+            try:
+                slides = await asyncio.to_thread(
+                    slides_module.extract_slides, path, meeting,
+                    pdf_path=presentation_path, out_dir=storage.meeting_dir(meeting_id))
+                meeting['slides'] = {
+                    'source': presentation_name or Path(presentation_path).name,
+                    'created_at': datetime.now(timezone.utc).isoformat(),
+                    'crop': slides['crop'], 'fps': slides['fps'],
+                    'warnings': slides['warnings'], 'segments': slides['segments'],
+                }
+                meeting.pop('slides_error', None)
+            except Exception as exc:  # noqa: BLE001 — слайды не должны валить расшифровку
+                logging.warning('Не удалось разобрать слайды у %s: %s', meeting_id, exc)
+                meeting['slides_error'] = str(exc)
     except Exception as exc:
         code = getattr(exc, 'code', 'processing_error')
         detail = str(exc)
@@ -305,6 +419,8 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
         meeting.update(status='error', error={'code': code, 'message': user_message(code), 'detail': detail})
     finally:
         Path(path).unlink(missing_ok=True)
+        if presentation_path:
+            Path(presentation_path).unlink(missing_ok=True)
         if meeting is not None:
             storage.save(meeting)
         async with _lock:
@@ -314,7 +430,7 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
 @app.post('/upload')
 async def upload(request: Request, file: UploadFile = File(...),
                  recording_type: str = Form('dialog'), engine: str = Form('openrouter'),
-                 topic: str = Form('auto')):
+                 topic: str = Form('auto'), presentation: UploadFile | None = File(None)):
     global _busy
     filename = Path(file.filename or '').name
     if recording_type not in RECORDING_TYPES:
@@ -329,6 +445,10 @@ async def upload(request: Request, file: UploadFile = File(...),
         raise HTTPException(400, 'Не задан ключ polza.ai (POLZA_API_KEY).')
     if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
         raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
+    if presentation is not None and not (presentation.filename or '').strip():
+        presentation = None
+    if presentation is not None and Path(presentation.filename or '').suffix.lower() != '.pdf':
+        raise HTTPException(400, 'Презентация должна быть в формате PDF.')
     max_bytes = max_upload_bytes()
     content_length = int(request.headers.get('content-length') or 0)
     if max_bytes and content_length and content_length > max_bytes + 1024 * 1024:
@@ -339,6 +459,7 @@ async def upload(request: Request, file: UploadFile = File(...),
         _busy = True
     meeting = None
     path = None
+    presentation_path = None
     try:
         temp = tmp_dir()
         path = temp / f'upload-{os.urandom(8).hex()}{Path(filename).suffix.lower()}'
@@ -351,31 +472,50 @@ async def upload(request: Request, file: UploadFile = File(...),
                     raise HTTPException(413, {'code': 'too_large', 'message': user_message('too_large')})
                 digest.update(chunk)
                 out.write(chunk)
+        if presentation is not None:
+            presentation_path = temp / f'upload-{os.urandom(8).hex()}.pdf'
+            with presentation_path.open('wb') as out:
+                while chunk := await presentation.read(1024 * 1024):
+                    out.write(chunk)
         prior = storage.find_by_sha256(digest.hexdigest())
         if prior:
             path.unlink(missing_ok=True)
             path = None
+            if presentation_path:
+                presentation_path.unlink(missing_ok=True)
+                presentation_path = None
             raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
                                       'meeting': storage.public_meeting(prior)})
         meeting = storage.create_meeting(filename, recording_type=recording_type, engine=engine,
                                          topic=topic)
         meeting['file_sha256'] = digest.hexdigest()
         meeting['file_size'] = size
+        presentation_name = None
+        if presentation is not None:
+            presentation_name = Path(presentation.filename or 'presentation.pdf').name
+            meeting['presentation_name'] = presentation_name
         storage.save(meeting)
-        task = asyncio.create_task(_process_meeting(meeting['id'], path, engine, recording_type, topic))
+        task = asyncio.create_task(_process_meeting(
+            meeting['id'], path, engine, recording_type, topic,
+            presentation_path=presentation_path, presentation_name=presentation_name))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
         path = None  # now owned by the background task
+        presentation_path = None
         return storage.public_meeting(meeting)
     except HTTPException:
         if path:
             path.unlink(missing_ok=True)
+        if presentation_path:
+            presentation_path.unlink(missing_ok=True)
         async with _lock:
             _busy = False
         raise
     except Exception:
         if path:
             path.unlink(missing_ok=True)
+        if presentation_path:
+            presentation_path.unlink(missing_ok=True)
         async with _lock:
             _busy = False
         raise

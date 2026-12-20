@@ -60,4 +60,18 @@
 .upload-options select{font-size:13px;color:#111;padding:11px 12px}
 .upload-panel .button{width:100%;justify-content:space-between;margin:0;padding:16px 19px}
 .status-line,.work-title p{color:#333}
+.presentation-field input[type=file]{width:100%;margin-top:6px;padding:10px 12px;border:1px solid #dbe2ec;border-radius:8px;background:#fbfcfe;font:12px inherit;color:#111;display:block;cursor:pointer}
+.presentation-field .chosen-file{display:block;margin-top:6px;font-weight:500;color:#61728a}
+.slides-output{display:grid;gap:14px;max-height:65vh;overflow:auto;background:#fafbfd;border:1px solid #edf0f4;border-radius:8px;padding:16px;margin-top:13px;font-size:13.5px;line-height:1.75;color:#33465e}
+.slides-output.hidden{display:none!important}
+.slides-output p{margin:6px 0 14px}
+.slide-figure{margin:0;padding:10px;background:#fff;border:1px solid #e5eaf1;border-radius:9px}
+.slide-figure img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid #eef1f5}
+.slide-figure figcaption{margin-top:7px;font-size:11px;font-weight:700;color:#395dba}
+.slides-output h4{margin:8px 0 0;font-size:12px;color:#1d3150}
+.attach-row{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-top:12px;padding-top:12px;border-top:1px dashed #e5eaf1}
+.attach-row label{display:flex;flex-direction:column;gap:5px;margin:0;font-size:11px;font-weight:700;color:#506078}
+.attach-row input[type=file]{width:auto;margin:0;padding:7px 9px;border:1px solid #dbe2ec;border-radius:8px;background:#fbfcfe;font:11px inherit;color:#111}
+.attach-row .download{width:auto;margin:0;cursor:pointer;color:#405a8c}
+.attach-row .download:disabled{opacity:.6;cursor:wait}
 @media(max-width:600px){.upload-options{grid-template-columns:1fr}.upload-panel .dropzone{min-height:140px;padding:24px 16px}}
