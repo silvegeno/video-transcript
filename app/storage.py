@@ -107,6 +107,7 @@ def public_meeting(meeting):
     return {
         'id': meeting.get('id'), 'file_name': meeting.get('file_name'),
         'created_at': meeting.get('created_at'), 'status': meeting.get('status'),
+        'stage': meeting.get('stage'), 'source': meeting.get('source', 'manual'),
         'error': ({'code': error.get('code'), 'message': error.get('message')}
                   if isinstance(error, dict) else None),
         'summary': summary, 'speakers': speakers,

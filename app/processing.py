@@ -12,10 +12,14 @@ def _polish_enabled():
     return (os.environ.get('POLISH_ENABLED', '1') or '1').strip().lower() not in ('0', 'false', 'no', 'off')
 
 
-def process_video(video_path, *, workdir=None, engine=None, recording_type=None, topic=None):
+def process_video(video_path, *, workdir=None, engine=None, recording_type=None, topic=None, on_stage=None):
     path = Path(video_path)
+    if on_stage:
+        on_stage('transcribing')
     transcript = transcribe(path, workdir=workdir, engine=engine, recording_type=recording_type,
                             topic=topic)
+    if on_stage:
+        on_stage('analyzing')
     result = {'transcript': transcript,
               'summary': make_summary(transcript['utterances'], recording_type=transcript.get('recording_type'))}
     if _polish_enabled():

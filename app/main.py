@@ -14,6 +14,7 @@ from urllib.parse import quote
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
+from app import cloud
 from app import polish as polish_module
 from app import providers
 from app import slides as slides_module
@@ -397,8 +398,13 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
     global _busy
     meeting = None
     try:
+        def set_stage(stage):
+            current = storage.load(meeting_id)
+            current['stage'] = stage
+            storage.save(current)
+
         result = await asyncio.to_thread(process_video, path, engine=engine,
-                                         recording_type=recording_type, topic=topic)
+                                         recording_type=recording_type, topic=topic, on_stage=set_stage)
         meeting = storage.load(meeting_id)
         meeting.update(result, status='done', error=None)
         if presentation_path:
@@ -433,6 +439,75 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
             storage.save(meeting)
         async with _lock:
             _busy = False
+
+
+async def _import_cloud(meeting_id, url, info, engine, recording_type, topic):
+    global _busy
+    path = tmp_dir() / f"cloud-{os.urandom(8).hex()}{Path(info['name']).suffix.lower()}"
+    try:
+        digest, size = await asyncio.to_thread(cloud.download, url, path, max_upload_bytes(), info.get('sha256'))
+        prior = storage.find_by_sha256(digest)
+        meeting = storage.load(meeting_id)
+        if prior:
+            meeting.update(status='error', error={'code': 'duplicate',
+                'message': f"Эта запись уже обработана: {prior['file_name']}. Откройте её в списке встреч.", 'detail': ''})
+            storage.save(meeting)
+            path.unlink(missing_ok=True)
+            async with _lock:
+                _busy = False
+            return
+        meeting.update(file_sha256=digest, file_size=size)
+        storage.save(meeting)
+        await _process_meeting(meeting_id, path, engine, recording_type, topic)
+    except Exception as exc:
+        path.unlink(missing_ok=True)
+        meeting = storage.load(meeting_id)
+        message = str(exc) if isinstance(exc, cloud.CloudError) else cloud.MESSAGE
+        meeting.update(status='error', error={'code': 'cloud_error', 'message': message, 'detail': ''})
+        storage.save(meeting)
+        async with _lock:
+            _busy = False
+
+
+@app.post('/api/meetings/cloud')
+async def import_cloud(url: str = Form(...), recording_type: str = Form('dialog'),
+                       engine: str = Form('openrouter'), topic: str = Form('auto')):
+    global _busy
+    if recording_type not in RECORDING_TYPES or topic not in terms_module.TOPICS or engine not in ENGINES:
+        raise HTTPException(400, 'Неизвестные параметры обработки.')
+    if engine in ('local', *LOCAL_MODELS) and not local_engine_available(engine):
+        raise HTTPException(400, 'Локальная модель недоступна.')
+    if engine == 'polza' and not os.environ.get('POLZA_API_KEY'):
+        raise HTTPException(400, 'Не задан ключ polza.ai (POLZA_API_KEY).')
+    try:
+        normalized = cloud.normalize_url(url)
+    except (cloud.CloudError, ValueError):
+        raise HTTPException(400, cloud.MESSAGE)
+    async with _lock:
+        if _busy:
+            raise HTTPException(409, 'Дождитесь завершения текущей обработки.')
+        _busy = True
+    try:
+        info = await asyncio.to_thread(cloud.metadata, normalized, max_upload_bytes())
+        prior = storage.find_by_sha256(info['sha256']) if info.get('sha256') else None
+        if prior:
+            raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
+                                      'meeting': storage.public_meeting(prior)})
+        meeting = storage.create_meeting(info['name'], recording_type=recording_type, engine=engine, topic=topic)
+        meeting.update(source='cloud', source_url=normalized, stage='downloading')
+        storage.save(meeting)
+        task = asyncio.create_task(_import_cloud(meeting['id'], normalized, info, engine, recording_type, topic))
+        _tasks.add(task)
+        task.add_done_callback(_tasks.discard)
+        return storage.public_meeting(meeting)
+    except cloud.CloudError as exc:
+        async with _lock:
+            _busy = False
+        raise HTTPException(400, str(exc))
+    except Exception:
+        async with _lock:
+            _busy = False
+        raise
 
 
 @app.post('/upload')

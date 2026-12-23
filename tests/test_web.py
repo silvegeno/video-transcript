@@ -244,7 +244,8 @@ def test_lecture_upload_has_no_speaker_prefix(app_env, monkeypatch):
             assert detail['status'] == 'done'
             assert detail['transcript']['lines'] == ['Слово лекции']
     asyncio.run(scenario())
-    assert seen == {'engine': 'openrouter', 'recording_type': 'lecture', 'topic': 'auto'}
+    assert {k: v for k, v in seen.items() if k != 'on_stage'} == {'engine': 'openrouter', 'recording_type': 'lecture', 'topic': 'auto'}
+    assert callable(seen['on_stage'])
 
 
 def test_topic_flows_to_processing_and_reaches_card(app_env, monkeypatch):
@@ -348,4 +349,40 @@ def test_unknown_topic_is_rejected(app_env):
                                          files={'file': ('clip.mp4', b'bytes', 'video/mp4')})
             assert response.status_code == 400
             assert (await client.get('/api/meetings')).json() == []
+    asyncio.run(scenario())
+
+
+def test_cloud_import_reuses_pipeline_and_rejects_duplicate(app_env, monkeypatch):
+    data = b'cloud video'
+    digest = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(main.cloud, 'metadata', lambda url, limit: {'name': 'clip.mp4', 'size': len(data), 'sha256': digest})
+    def download(url, path, limit, expected):
+        path.write_bytes(data)
+        return digest, len(data)
+    monkeypatch.setattr(main.cloud, 'download', download)
+    def process(path, **kwargs):
+        assert path.read_bytes() == data
+        kwargs['on_stage']('transcribing')
+        kwargs['on_stage']('analyzing')
+        return {'transcript': {'utterances': [], 'speakers': []},
+                'summary': {'summary': 'result', 'decisions': [], 'tasks': [], 'open_questions': []}}
+    monkeypatch.setattr(main, 'process_video', process)
+    async def scenario():
+        async with await make_client() as client:
+            form = {'url': 'https://disk.yandex.ru/i/abc'}
+            response = await client.post('/api/meetings/cloud', data=form)
+            assert response.status_code == 200
+            assert response.json()['stage'] == 'downloading'
+            assert response.json()['source'] == 'cloud'
+            for _ in range(100):
+                detail = (await client.get('/api/meetings/' + response.json()['id'])).json()
+                if detail['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            assert detail['status'] == 'done'
+            assert detail['summary']['summary'] == 'result'
+            again = await client.post('/api/meetings/cloud', data=form)
+            assert again.status_code == 409
+            assert again.json()['detail']['meeting']['id'] == response.json()['id']
+            assert len((await client.get('/api/meetings')).json()) == 1
     asyncio.run(scenario())
