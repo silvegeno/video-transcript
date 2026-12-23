@@ -11,3 +11,5 @@ make_sample.log
 .pytest_cache/
 reports/pytest-tmp/
 backups/
+reports/slides/
+reports/pytest-*/
