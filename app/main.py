@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from app import cloud
 from app import polish as polish_module
 from app import providers
+from app import sections
 from app import slides as slides_module
 from app import storage
 from app import terms as terms_module
@@ -283,9 +284,13 @@ def export_docx(meeting_id: str):
 
 
 @app.post('/api/meetings/{meeting_id}/slides')
-async def attach_slides(meeting_id: str, file: UploadFile = File(...),
+async def attach_slides(meeting_id: str, file: UploadFile | None = File(None),
                         presentation: UploadFile | None = File(None)):
-    """Добавить слайды к уже готовой встрече: заново загрузить видео и PDF."""
+    """Добавить слайды к уже готовой встрече: заново загрузить видео и PDF.
+
+    Для встречи, импортированной по ссылке с Яндекс Диска, видео не нужно:
+    оно скачивается повторно по сохранённой ссылке (source_url).
+    """
     global _busy
     try:
         meeting = storage.load(meeting_id)
@@ -293,23 +298,39 @@ async def attach_slides(meeting_id: str, file: UploadFile = File(...),
         raise HTTPException(404, 'Встреча не найдена.')
     if meeting.get('status') != 'done':
         raise HTTPException(400, 'Слайды можно добавить только к готовой расшифровке.')
-    filename = Path(file.filename or '').name
-    if Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
+    if file is not None and not (file.filename or '').strip():
+        file = None
+    filename = Path(file.filename or '').name if file is not None else ''
+    if file is not None and Path(filename).suffix.lower() not in ALLOWED_SUFFIXES:
         raise HTTPException(400, {'code': 'bad_file', 'message': ERROR_MESSAGES['bad_file']})
     if not presentation or not (presentation.filename or '').strip() or Path(presentation.filename or '').suffix.lower() != '.pdf':
         raise HTTPException(400, 'Нужна презентация в PDF.')
+    source_url = meeting.get('source_url')
+    cloud_source = meeting.get('source') == 'cloud' and bool(source_url)
+    if file is None and not cloud_source:
+        raise HTTPException(400, 'Нужно видео, к которому относится презентация.')
     async with _lock:
         if _busy:
             raise HTTPException(409, 'Дождитесь завершения текущей обработки.')
         _busy = True
     temp = tmp_dir()
-    video_path = temp / f'attach-{os.urandom(8).hex()}{Path(filename).suffix.lower()}'
+    suffix = Path(filename).suffix.lower() or Path(meeting.get('file_name') or 'clip.mp4').suffix.lower() or '.mp4'
+    video_path = temp / f'attach-{os.urandom(8).hex()}{suffix}'
     pdf_path = temp / f'attach-{os.urandom(8).hex()}.pdf'
     try:
-        for upload, target in ((file, video_path), (presentation, pdf_path)):
-            with target.open('wb') as out:
-                while chunk := await upload.read(1024 * 1024):
+        with pdf_path.open('wb') as out:
+            while chunk := await presentation.read(1024 * 1024):
+                out.write(chunk)
+        if file is not None:
+            with video_path.open('wb') as out:
+                while chunk := await file.read(1024 * 1024):
                     out.write(chunk)
+        else:
+            try:
+                await asyncio.to_thread(cloud.download, source_url, video_path,
+                                        max_upload_bytes(), meeting.get('file_sha256'))
+            except cloud.CloudError as exc:
+                raise HTTPException(400, str(exc))
         result = await asyncio.to_thread(
             slides_module.extract_slides, video_path, meeting, pdf_path=pdf_path,
             out_dir=storage.meeting_dir(meeting_id))
@@ -319,6 +340,7 @@ async def attach_slides(meeting_id: str, file: UploadFile = File(...),
             'crop': result['crop'], 'fps': result['fps'],
             'warnings': result['warnings'], 'segments': result['segments'],
         }
+        meeting['presentation_name'] = Path(presentation.filename or 'presentation.pdf').name
         meeting.pop('slides_error', None)
         storage.save(meeting)
         return decorate(meeting)
@@ -358,6 +380,10 @@ def repolish(meeting_id: str, body: dict | None = None):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(502, f'Чистка текста не удалась: {exc}')
     meeting['polish'] = result
+    try:
+        sections.attach(result)
+    except Exception as exc:  # noqa: BLE001 — заголовки разделов необязательны
+        logging.warning('Разделы не построены у %s: %s', meeting_id, exc)
     slides_module.reanchor_slides(meeting)
     storage.save(meeting)
     return decorate(meeting)
@@ -441,7 +467,8 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
             _busy = False
 
 
-async def _import_cloud(meeting_id, url, info, engine, recording_type, topic):
+async def _import_cloud(meeting_id, url, info, engine, recording_type, topic,
+                        presentation_path=None, presentation_name=None):
     global _busy
     path = tmp_dir() / f"cloud-{os.urandom(8).hex()}{Path(info['name']).suffix.lower()}"
     try:
@@ -453,14 +480,19 @@ async def _import_cloud(meeting_id, url, info, engine, recording_type, topic):
                 'message': f"Эта запись уже обработана: {prior['file_name']}. Откройте её в списке встреч.", 'detail': ''})
             storage.save(meeting)
             path.unlink(missing_ok=True)
+            if presentation_path:
+                Path(presentation_path).unlink(missing_ok=True)
             async with _lock:
                 _busy = False
             return
         meeting.update(file_sha256=digest, file_size=size)
         storage.save(meeting)
-        await _process_meeting(meeting_id, path, engine, recording_type, topic)
+        await _process_meeting(meeting_id, path, engine, recording_type, topic,
+                               presentation_path=presentation_path, presentation_name=presentation_name)
     except Exception as exc:
         path.unlink(missing_ok=True)
+        if presentation_path:
+            Path(presentation_path).unlink(missing_ok=True)
         meeting = storage.load(meeting_id)
         message = str(exc) if isinstance(exc, cloud.CloudError) else cloud.MESSAGE
         meeting.update(status='error', error={'code': 'cloud_error', 'message': message, 'detail': ''})
@@ -471,7 +503,8 @@ async def _import_cloud(meeting_id, url, info, engine, recording_type, topic):
 
 @app.post('/api/meetings/cloud')
 async def import_cloud(url: str = Form(...), recording_type: str = Form('dialog'),
-                       engine: str = Form('openrouter'), topic: str = Form('auto')):
+                       engine: str = Form('openrouter'), topic: str = Form('auto'),
+                       presentation: UploadFile | None = File(None)):
     global _busy
     if recording_type not in RECORDING_TYPES or topic not in terms_module.TOPICS or engine not in ENGINES:
         raise HTTPException(400, 'Неизвестные параметры обработки.')
@@ -479,35 +512,60 @@ async def import_cloud(url: str = Form(...), recording_type: str = Form('dialog'
         raise HTTPException(400, 'Локальная модель недоступна.')
     if engine == 'polza' and not os.environ.get('POLZA_API_KEY'):
         raise HTTPException(400, 'Не задан ключ polza.ai (POLZA_API_KEY).')
+    if presentation is not None and not (presentation.filename or '').strip():
+        presentation = None
+    if presentation is not None and Path(presentation.filename or '').suffix.lower() != '.pdf':
+        raise HTTPException(400, 'Презентация должна быть в формате PDF.')
     try:
         normalized = cloud.normalize_url(url)
     except (cloud.CloudError, ValueError):
         raise HTTPException(400, cloud.MESSAGE)
-    async with _lock:
-        if _busy:
-            raise HTTPException(409, 'Дождитесь завершения текущей обработки.')
-        _busy = True
+    presentation_path = None
+    presentation_name = None
     try:
-        info = await asyncio.to_thread(cloud.metadata, normalized, max_upload_bytes())
-        prior = storage.find_by_sha256(info['sha256']) if info.get('sha256') else None
-        if prior:
-            raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
-                                      'meeting': storage.public_meeting(prior)})
-        meeting = storage.create_meeting(info['name'], recording_type=recording_type, engine=engine, topic=topic)
-        meeting.update(source='cloud', source_url=normalized, stage='downloading')
-        storage.save(meeting)
-        task = asyncio.create_task(_import_cloud(meeting['id'], normalized, info, engine, recording_type, topic))
-        _tasks.add(task)
-        task.add_done_callback(_tasks.discard)
-        return storage.public_meeting(meeting)
-    except cloud.CloudError as exc:
+        if presentation is not None:
+            presentation_name = Path(presentation.filename or 'presentation.pdf').name
+            presentation_path = tmp_dir() / f'cloud-{os.urandom(8).hex()}.pdf'
+            with presentation_path.open('wb') as out:
+                while chunk := await presentation.read(1024 * 1024):
+                    out.write(chunk)
         async with _lock:
-            _busy = False
-        raise HTTPException(400, str(exc))
-    except Exception:
-        async with _lock:
-            _busy = False
-        raise
+            if _busy:
+                raise HTTPException(409, 'Дождитесь завершения текущей обработки.')
+            _busy = True
+        try:
+            info = await asyncio.to_thread(cloud.metadata, normalized, max_upload_bytes())
+            prior = storage.find_by_sha256(info['sha256']) if info.get('sha256') else None
+            if prior:
+                raise HTTPException(409, {'code': 'duplicate', 'message': 'Эта запись уже загружалась.',
+                                          'meeting': storage.public_meeting(prior)})
+            meeting = storage.create_meeting(info['name'], recording_type=recording_type, engine=engine, topic=topic)
+            meeting.update(source='cloud', source_url=normalized, stage='downloading')
+            if presentation_name:
+                meeting['presentation_name'] = presentation_name
+            storage.save(meeting)
+            task = asyncio.create_task(_import_cloud(
+                meeting['id'], normalized, info, engine, recording_type, topic,
+                presentation_path=presentation_path, presentation_name=presentation_name))
+            _tasks.add(task)
+            task.add_done_callback(_tasks.discard)
+            presentation_path = None  # now owned by the background task
+            return storage.public_meeting(meeting)
+        except cloud.CloudError as exc:
+            async with _lock:
+                _busy = False
+            raise HTTPException(400, str(exc))
+        except HTTPException:
+            async with _lock:
+                _busy = False
+            raise
+        except Exception:
+            async with _lock:
+                _busy = False
+            raise
+    finally:
+        if presentation_path:
+            Path(presentation_path).unlink(missing_ok=True)
 
 
 @app.post('/upload')

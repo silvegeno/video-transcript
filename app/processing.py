@@ -3,6 +3,7 @@ import logging
 import os
 from pathlib import Path
 
+from app import sections
 from app.polish import polish_transcript
 from app.stt import transcribe
 from app.summary import make_summary
@@ -26,6 +27,10 @@ def process_video(video_path, *, workdir=None, engine=None, recording_type=None,
         try:
             result['polish'] = polish_transcript(transcript['utterances'],
                                                  recording_type=transcript.get('recording_type') or 'dialog')
+            try:
+                sections.attach(result['polish'])
+            except Exception as exc:  # noqa: BLE001 — заголовки не обязательны
+                logging.warning('Разделы не построены: %s', exc)
         except Exception as exc:  # noqa: BLE001 — чистка не должна валить расшифровку
             logging.warning('Чистка текста не удалась: %s', exc)
             result['polish'] = {'error': str(exc)}

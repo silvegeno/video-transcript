@@ -109,13 +109,22 @@ def build_docx(meeting, meeting_dir):
 
     polish = meeting.get('polish') or {}
     paragraphs = polish.get('paragraphs') if isinstance(polish, dict) else None
+    sections = ((polish.get('sections') or {}).get('items') or []) if isinstance(polish, dict) else []
+    titles = {}
+    for item in sections:
+        if isinstance(item, dict) and isinstance(item.get('paragraph'), int) and item.get('title'):
+            titles[item['paragraph']] = str(item['title'])
     if not (isinstance(paragraphs, list) and paragraphs):
         transcript = meeting.get('transcript') or {}
         paragraphs = transcript.get('lines') or transcript.get('lines_clean') or []
+        titles = {}
     if not paragraphs:
         paragraphs = [line for line in ((meeting.get('transcript') or {}).get('text') or '').split('\n\n') if line.strip()]
 
     for index, paragraph in enumerate(paragraphs):
+        title = titles.get(index)
+        if title:
+            doc.add_heading(title, level=3)
         for segment in by_paragraph.get(index, []):
             _add_slide(doc, meeting_dir, segment)
         text = paragraph if isinstance(paragraph, str) else (paragraph.get('text') if isinstance(paragraph, dict) else str(paragraph))

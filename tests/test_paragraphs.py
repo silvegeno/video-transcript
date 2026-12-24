@@ -67,6 +67,8 @@ def test_split_blocks_joins_same_speaker_and_respects_blank_lines():
     speakers = [p['speaker'] for p in result]
     assert speakers[0] == 0 and speakers[-1] == 0
     assert 1 in speakers
-    assert len([s for s in speakers if s == 1]) == 1
-    assert result[1]['text'] == 'Вопрос из зала: когда аттестация?'
+    question = next(i for i, p in enumerate(result) if p['speaker'] == 1)
+    assert result[question]['text'] == 'Вопрос из зала: когда аттестация?'
+    assert sum(1 for p in result if p['speaker'] == 1) == 1
     assert all(p['text'] for p in result)
+    assert all(len(p['text']) <= paragraphs.MAX_CHARS for p in result)

@@ -352,6 +352,62 @@ def test_unknown_topic_is_rejected(app_env):
     asyncio.run(scenario())
 
 
+def test_cloud_import_keeps_presentation_and_attaches_slides_without_video(app_env, monkeypatch):
+    data = b'cloud video'
+    digest = hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(main.cloud, 'metadata', lambda url, limit: {'name': 'clip.mp4', 'size': len(data), 'sha256': digest})
+
+    def download(url, path, limit, expected):
+        path.write_bytes(data)
+        return digest, len(data)
+
+    monkeypatch.setattr(main.cloud, 'download', download)
+    monkeypatch.setattr(main, 'process_video', lambda path, **kwargs: {
+        'transcript': {'utterances': [{'speaker': None, 'text': 'Слово лекции'}],
+                       'speakers': [], 'usage': {'cost': 0}, 'text': 'Слово лекции'},
+        'summary': {'summary': 'Кратко', 'decisions': [], 'tasks': [], 'open_questions': [], 'usage': {'cost': 0}},
+        'polish': {'blocks': [{'speaker': None, 'text': 'Слово лекции'}],
+                   'paragraphs': [{'speaker': None, 'text': 'Слово лекции'}]},
+    })
+    seen = {}
+
+    def fake_slides(video, meeting, *, pdf_path=None, out_dir=None):
+        assert pdf_path is not None and out_dir is not None
+        seen['pdf'] = Path(pdf_path).read_bytes()
+        seen['video'] = Path(out_dir).name
+        return {'crop': [0, 0, 10, 10], 'fps': 1, 'warnings': [],
+                'segments': [{'index': 1, 'start_sec': 0.0, 'end_sec': 10.0, 'kind': 'slide',
+                              'source': 'pdf', 'pdf_page': 1, 'image': 'slides/slide-01.png',
+                              'paragraph_index': 0, 'timecode': '00:00:00', 'anchored': True}]}
+
+    monkeypatch.setattr(main.slides_module, 'extract_slides', fake_slides)
+
+    async def scenario():
+        async with await make_client() as client:
+            bad = await client.post('/api/meetings/cloud', data={'url': 'https://disk.yandex.ru/i/abc'},
+                                    files={'presentation': ('slides.txt', b'not a pdf', 'text/plain')})
+            assert bad.status_code == 400
+            response = await client.post('/api/meetings/cloud', data={'url': 'https://disk.yandex.ru/i/abc'},
+                                         files={'presentation': ('slides.pdf', b'%PDF-1.4 fake', 'application/pdf')})
+            assert response.status_code == 200
+            record = response.json()
+            for _ in range(100):
+                detail = (await client.get('/api/meetings/' + record['id'])).json()
+                if detail['status'] != 'processing':
+                    break
+                await asyncio.sleep(.01)
+            assert detail['status'] == 'done'
+            assert detail['slides']['segments'][0]['image_url'].endswith('/slides/slide-01.png')
+            assert detail['presentation_name'] == 'slides.pdf'
+            assert seen['pdf'] == b'%PDF-1.4 fake'
+            # Повторная привязка слайдов по одному PDF: видео скачивается по source_url.
+            again = await client.post(f"/api/meetings/{record['id']}/slides",
+                                      files={'presentation': ('slides2.pdf', b'%PDF-1.7 new', 'application/pdf')})
+            assert again.status_code == 200
+            assert seen['pdf'] == b'%PDF-1.7 new'
+    asyncio.run(scenario())
+
+
 def test_cloud_import_reuses_pipeline_and_rejects_duplicate(app_env, monkeypatch):
     data = b'cloud video'
     digest = hashlib.sha256(data).hexdigest()

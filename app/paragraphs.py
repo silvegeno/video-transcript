@@ -21,9 +21,11 @@ import collections
 import math
 import re
 
-MIN_CHARS = 800
-MAX_CHARS = 2200
-PENALTY = 0.06
+# Абзацы короткие: на телефоне 1200-1600 знаков читаются как стена текста.
+# Замер на лекциях 4-1 и «Занятие 7»: 450-1000 даёт абзац ~700 знаков (5-7 предложений).
+MIN_CHARS = 450
+MAX_CHARS = 1000
+PENALTY = 0.08
 WINDOW = 8
 CUE_WEIGHT = 0.15
 AUDIENCE_WEIGHT = 0.1
