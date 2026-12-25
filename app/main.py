@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import time
 
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -15,6 +16,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from app import cloud
+from app import estimate
 from app import polish as polish_module
 from app import providers
 from app import sections
@@ -23,7 +25,7 @@ from app import storage
 from app import terms as terms_module
 from app.export import build_docx
 from app.paragraphs import MAX_CHARS, split_blocks
-from app.processing import process_video
+from app.processing import polish_enabled, process_video
 from app.stt import BAD_FILE_MESSAGE, STTError, LOCAL_MODELS, local_model_path
 from app.transcript import strip_fillers, strip_service_lines, transcript_lines
 
@@ -424,17 +426,45 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
     global _busy
     meeting = None
     try:
-        def set_stage(stage):
+        started = time.monotonic()
+        duration = await asyncio.to_thread(estimate.probe_duration, path)
+        stages = (estimate.stage_estimates(duration, engine,
+                                           presentation=bool(presentation_path),
+                                           polish=polish_enabled())
+                  if duration else None)
+        if stages:
             current = storage.load(meeting_id)
+            current['audio_duration'] = round(duration, 1)
+            current['eta_stages'] = stages
+            storage.save(current)
+        stage_state = {'stage': storage.load(meeting_id).get('stage'), 'started': None}
+
+        def set_stage(stage):
+            now = time.monotonic()
+            current = storage.load(meeting_id)
+            times = dict(current.get('stage_times') or {})
+            if stage_state['stage'] and stage_state['started'] is not None:
+                times[stage_state['stage']] = round(now - stage_state['started'], 1)
             current['stage'] = stage
+            current['stage_times'] = times
+            stage_state['stage'], stage_state['started'] = stage, now
+            remaining = estimate.remaining_seconds(stage, stages) if stages else None
+            if remaining is not None:
+                current['eta_remaining_seconds'] = remaining
+                current['eta_computed_at'] = datetime.now(timezone.utc).isoformat()
             storage.save(current)
 
         result = await asyncio.to_thread(process_video, path, engine=engine,
                                          recording_type=recording_type, topic=topic, on_stage=set_stage)
         meeting = storage.load(meeting_id)
-        meeting.update(result, status='done', error=None)
+        meeting.update(result, status='done', error=None,
+                       finished_at=datetime.now(timezone.utc).isoformat(),
+                       processing_seconds=round(time.monotonic() - started, 1))
+        meeting.pop('eta_remaining_seconds', None)
+        meeting.pop('eta_computed_at', None)
         if presentation_path:
             try:
+                set_stage('slides')
                 slides = await asyncio.to_thread(
                     slides_module.extract_slides, path, meeting,
                     pdf_path=presentation_path, out_dir=storage.meeting_dir(meeting_id))
@@ -457,6 +487,9 @@ async def _process_meeting(meeting_id, path, engine, recording_type, topic='auto
         logging.error('Ошибка обработки встречи %s (%s): %s', meeting_id, code, detail)
         meeting = storage.load(meeting_id)
         meeting.update(status='error', error={'code': code, 'message': user_message(code), 'detail': detail})
+        meeting.pop('eta_remaining_seconds', None)
+        meeting.pop('eta_computed_at', None)
+        meeting['finished_at'] = datetime.now(timezone.utc).isoformat()
     finally:
         Path(path).unlink(missing_ok=True)
         if presentation_path:

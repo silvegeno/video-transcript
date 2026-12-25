@@ -90,6 +90,19 @@ def list_meetings():
     return sorted(meetings, key=lambda m: m['created_at'], reverse=True)
 
 
+def eta_seconds(meeting):
+    """Сколько ещё ждать по последней оценке: остаток минус время с момента расчёта."""
+    remaining = meeting.get('eta_remaining_seconds')
+    computed = meeting.get('eta_computed_at')
+    if not isinstance(remaining, (int, float)) or not isinstance(computed, str):
+        return None
+    try:
+        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(computed)).total_seconds()
+    except (TypeError, ValueError):
+        elapsed = 0.0
+    return max(0, round(remaining - elapsed))
+
+
 def public_meeting(meeting):
     """Compact list card; transcript and internal error details stay private."""
     transcript = meeting.get('transcript') or {}
@@ -107,7 +120,8 @@ def public_meeting(meeting):
     return {
         'id': meeting.get('id'), 'file_name': meeting.get('file_name'),
         'created_at': meeting.get('created_at'), 'status': meeting.get('status'),
-        'stage': meeting.get('stage'), 'source': meeting.get('source', 'manual'),
+        'stage': meeting.get('stage'), 'eta_seconds': eta_seconds(meeting),
+        'source': meeting.get('source', 'manual'),
         'error': ({'code': error.get('code'), 'message': error.get('message')}
                   if isinstance(error, dict) else None),
         'summary': summary, 'speakers': speakers,

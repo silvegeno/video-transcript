@@ -9,7 +9,7 @@ from app.stt import transcribe
 from app.summary import make_summary
 
 
-def _polish_enabled():
+def polish_enabled():
     return (os.environ.get('POLISH_ENABLED', '1') or '1').strip().lower() not in ('0', 'false', 'no', 'off')
 
 
@@ -23,11 +23,15 @@ def process_video(video_path, *, workdir=None, engine=None, recording_type=None,
         on_stage('analyzing')
     result = {'transcript': transcript,
               'summary': make_summary(transcript['utterances'], recording_type=transcript.get('recording_type'))}
-    if _polish_enabled():
+    if polish_enabled():
         try:
+            if on_stage:
+                on_stage('polishing')
             result['polish'] = polish_transcript(transcript['utterances'],
                                                  recording_type=transcript.get('recording_type') or 'dialog')
             try:
+                if on_stage:
+                    on_stage('sections')
                 sections.attach(result['polish'])
             except Exception as exc:  # noqa: BLE001 — заголовки не обязательны
                 logging.warning('Разделы не построены: %s', exc)
